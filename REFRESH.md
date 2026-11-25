@@ -1059,6 +1059,6 @@ pages and ended on page 8 with exit 0.
 `lib/{athome,roomspot,nifty}.ts`: pure list parsers and incremental merge.
 `enrich-details.ts`, `lib/detailEnrichment.ts`: optional bounded SUUMO detail work, loaded in the headed browser (`src/collectors/shared/browserFetch.ts`). Detail pages carry 情報更新日 / 次回更新予定日, which the property documents keep.
 `lib/observations.ts`: actual source evidence and lifecycle restoration.
-`sync-properties.ts`, `src/data-layer/properties/`: additive per-property documents (`data/properties/`), synced by `data:build` and `check:availability`.
+`sync-properties.ts`, `src/data-layer/properties/`: additive per-property documents (`data/properties/`), synced by `data:build` and `check:availability`. The files are packed JSON (`src/storage/json/packedJson.ts`); `show-property.ts` prints one in full and `repack-properties.ts` repacks them all.
 `enrich.ts`, `lib/geocodeCache.ts`: address caching.
 `build-web-data.ts`, `src/domain/webPayload.ts`: dictionary payload + hydration (layout 3: attributes and their verbatim source texts are each written once; layout 2 is still read; `npm run data:web` writes it compact, and a test fails if the published file is not in that shape).
