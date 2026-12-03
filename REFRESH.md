@@ -643,6 +643,31 @@ removed, and every collector now uses the headed Playwright browser.
   Katsushika 11), all ≥60㎡, 50 ≥70㎡, 47 at ≤¥150,000. **5497** archival rows,
   all geocoded; none SOLD.
 
+## 2026-12-03 refresh with the 60㎡ minimum, five sources at once (Playwright)
+
+- Run `2026-12-03T03-08-48-078Z-15fde307`: **SUCCESS** in one pass, 1807s, with
+  `--concurrency 5` so SUUMO, AtHome, RoomSpot, UR and Nifty all ran at the
+  same time (the default of 4 leaves one source waiting). UR was the longest
+  stage (1201s); AtHome took 417s, SUUMO 134s, RoomSpot 110s, Nifty 105s.
+- **Fresh clone on a new machine**: no Playwright Chromium was cached and
+  `playwright-core` was not installed. `npm install --no-save playwright-core`
+  (1.65.1) and `PLAYWRIGHT_EXECUTABLE_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"`
+  ran the shared browser on the installed Google Chrome with a new profile,
+  `.context/browser-profile`, and no browser download.
+- AtHome showed its verification page to the new profile at the start of its
+  list stage and went on within seconds (`ATHOME_VERIFY_WAIT_SECONDS=300`). It
+  showed it again on an AtHome ad in the availability stage, where the full
+  300s wait ran out (the stage took 538s) and AtHome was paused for the stage.
+- **Availability stage**: 49 page loads, **60 homes checked: 19 gone, 8 still
+  listed, 33 unresolved** (the AtHome ads not visited).
+- Source additions: SUUMO **91**, AtHome **255**, RoomSpot **17**, Nifty **151**
+  (Kawaguchi 68, Katsushika 36, Soka 18, Koshigaya 16, Noda 13), UR **39** (69
+  updated, 376 rooms held; 267 gone, 17 listed again). UR ran with no minimum,
+  as configured.
+- **151 unique properties added after dedup**; **7035** archival rows; 7712
+  source duplicates merged; 15 new addresses geocoded, none unresolved.
+- Checks: `npm test` passes (1417 tests) and `npm run typecheck` is clean.
+
 ## 2026-11-24 refresh with the 60㎡ minimum (Playwright)
 
 - Run `2026-11-24T10-04-49-494Z-c4a497e2`: **SUCCESS** after one resume, in the

@@ -25756,6 +25756,346 @@
           "ur": 6
         }
       }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2026-12-03T03-08-48-078Z-15fde307",
+      "startedAt": "2026-12-03T03:08:48.078Z",
+      "updatedAt": "2026-12-03T03:38:55.134Z",
+      "status": "success",
+      "mode": "incremental",
+      "skipNifty": false,
+      "skipRoomspot": false,
+      "limits": {
+        "pagesPerCity": 100,
+        "detailRequests": 10,
+        "availabilityLoads": 60
+      },
+      "invocations": [
+        {
+          "startedAt": "2026-12-03T03:08:48.078Z",
+          "resume": false
+        }
+      ],
+      "beforeTotal": 6866,
+      "stages": [
+        {
+          "id": "suumo",
+          "label": "SUUMO",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-03T03:08:58.602Z",
+              "completedAt": "2026-12-03T03:11:12.930Z",
+              "durationMs": 134328,
+              "exitCode": 0,
+              "status": "success",
+              "discovered": 91
+            }
+          ],
+          "startedAt": "2026-12-03T03:08:58.602Z",
+          "completedAt": "2026-12-03T03:11:12.930Z",
+          "durationMs": 134328,
+          "exitCode": 0,
+          "discovered": 91
+        },
+        {
+          "id": "suumo-parking",
+          "label": "Legacy parking pass",
+          "status": "skipped",
+          "detail": "Disabled by refresh policy/options",
+          "attempts": []
+        },
+        {
+          "id": "athome",
+          "label": "AtHome",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-03T03:08:58.602Z",
+              "completedAt": "2026-12-03T03:15:55.977Z",
+              "durationMs": 417375,
+              "exitCode": 0,
+              "status": "success",
+              "discovered": 255
+            }
+          ],
+          "startedAt": "2026-12-03T03:08:58.602Z",
+          "completedAt": "2026-12-03T03:15:55.977Z",
+          "durationMs": 417375,
+          "exitCode": 0,
+          "discovered": 255
+        },
+        {
+          "id": "roomspot",
+          "label": "RoomSpot",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-03T03:08:58.602Z",
+              "completedAt": "2026-12-03T03:10:48.880Z",
+              "durationMs": 110279,
+              "exitCode": 0,
+              "status": "success",
+              "discovered": 17
+            }
+          ],
+          "startedAt": "2026-12-03T03:08:58.602Z",
+          "completedAt": "2026-12-03T03:10:48.880Z",
+          "durationMs": 110279,
+          "exitCode": 0,
+          "discovered": 17
+        },
+        {
+          "id": "ur",
+          "label": "UR",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-03T03:08:58.602Z",
+              "completedAt": "2026-12-03T03:28:59.393Z",
+              "durationMs": 1200791,
+              "exitCode": 0,
+              "status": "success"
+            }
+          ],
+          "startedAt": "2026-12-03T03:08:58.602Z",
+          "completedAt": "2026-12-03T03:28:59.393Z",
+          "durationMs": 1200791,
+          "exitCode": 0
+        },
+        {
+          "id": "nifty-soka",
+          "label": "Nifty Soka",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-03T03:08:58.602Z",
+              "completedAt": "2026-12-03T03:09:21.459Z",
+              "durationMs": 22857,
+              "exitCode": 0,
+              "status": "success",
+              "discovered": 18
+            }
+          ],
+          "startedAt": "2026-12-03T03:08:58.602Z",
+          "completedAt": "2026-12-03T03:09:21.459Z",
+          "durationMs": 22857,
+          "exitCode": 0,
+          "discovered": 18
+        },
+        {
+          "id": "nifty-koshigaya",
+          "label": "Nifty Koshigaya",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-03T03:09:21.479Z",
+              "completedAt": "2026-12-03T03:09:36.330Z",
+              "durationMs": 14851,
+              "exitCode": 0,
+              "status": "success",
+              "discovered": 16
+            }
+          ],
+          "startedAt": "2026-12-03T03:09:21.479Z",
+          "completedAt": "2026-12-03T03:09:36.330Z",
+          "durationMs": 14851,
+          "exitCode": 0,
+          "discovered": 16
+        },
+        {
+          "id": "nifty-kawaguchi",
+          "label": "Nifty Kawaguchi",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-03T03:09:36.354Z",
+              "completedAt": "2026-12-03T03:10:03.431Z",
+              "durationMs": 27077,
+              "exitCode": 0,
+              "status": "success",
+              "discovered": 68
+            }
+          ],
+          "startedAt": "2026-12-03T03:09:36.354Z",
+          "completedAt": "2026-12-03T03:10:03.431Z",
+          "durationMs": 27077,
+          "exitCode": 0,
+          "discovered": 68
+        },
+        {
+          "id": "nifty-katsushika",
+          "label": "Nifty Katsushika",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-03T03:10:03.450Z",
+              "completedAt": "2026-12-03T03:10:31.137Z",
+              "durationMs": 27687,
+              "exitCode": 0,
+              "status": "success",
+              "discovered": 36
+            }
+          ],
+          "startedAt": "2026-12-03T03:10:03.450Z",
+          "completedAt": "2026-12-03T03:10:31.137Z",
+          "durationMs": 27687,
+          "exitCode": 0,
+          "discovered": 36
+        },
+        {
+          "id": "nifty-noda",
+          "label": "Nifty Noda",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-03T03:10:31.159Z",
+              "completedAt": "2026-12-03T03:10:43.423Z",
+              "durationMs": 12264,
+              "exitCode": 0,
+              "status": "success",
+              "discovered": 13
+            }
+          ],
+          "startedAt": "2026-12-03T03:10:31.159Z",
+          "completedAt": "2026-12-03T03:10:43.423Z",
+          "durationMs": 12264,
+          "exitCode": 0,
+          "discovered": 13
+        },
+        {
+          "id": "nifty-import",
+          "label": "Nifty import",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-03T03:28:59.413Z",
+              "completedAt": "2026-12-03T03:28:59.913Z",
+              "durationMs": 500,
+              "exitCode": 0,
+              "status": "success"
+            }
+          ],
+          "startedAt": "2026-12-03T03:28:59.413Z",
+          "completedAt": "2026-12-03T03:28:59.913Z",
+          "durationMs": 500,
+          "exitCode": 0
+        },
+        {
+          "id": "detail-enrich",
+          "label": "SUUMO details",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-03T03:28:59.929Z",
+              "completedAt": "2026-12-03T03:29:20.717Z",
+              "durationMs": 20788,
+              "exitCode": 0,
+              "status": "success"
+            }
+          ],
+          "startedAt": "2026-12-03T03:28:59.929Z",
+          "completedAt": "2026-12-03T03:29:20.717Z",
+          "durationMs": 20788,
+          "exitCode": 0
+        },
+        {
+          "id": "availability",
+          "label": "Availability",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-03T03:29:20.732Z",
+              "completedAt": "2026-12-03T03:38:18.922Z",
+              "durationMs": 538190,
+              "exitCode": 0,
+              "status": "success",
+              "summary": "49 page loads · 60 homes checked · 19 gone · 8 still listed · 33 unresolved · athome paused after a verification or busy page"
+            }
+          ],
+          "startedAt": "2026-12-03T03:29:20.732Z",
+          "completedAt": "2026-12-03T03:38:18.922Z",
+          "durationMs": 538190,
+          "summary": "49 page loads · 60 homes checked · 19 gone · 8 still listed · 33 unresolved · athome paused after a verification or busy page",
+          "exitCode": 0
+        },
+        {
+          "id": "data-build",
+          "label": "Merge/deduplicate",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-03T03:38:19.221Z",
+              "completedAt": "2026-12-03T03:38:44.253Z",
+              "durationMs": 25032,
+              "exitCode": 0,
+              "status": "success",
+              "discovered": 151
+            }
+          ],
+          "startedAt": "2026-12-03T03:38:19.221Z",
+          "completedAt": "2026-12-03T03:38:44.253Z",
+          "durationMs": 25032,
+          "exitCode": 0,
+          "discovered": 151
+        },
+        {
+          "id": "enrich",
+          "label": "Geocode/enrich",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-03T03:38:44.268Z",
+              "completedAt": "2026-12-03T03:38:53.915Z",
+              "durationMs": 9647,
+              "exitCode": 0,
+              "status": "success"
+            }
+          ],
+          "startedAt": "2026-12-03T03:38:44.268Z",
+          "completedAt": "2026-12-03T03:38:53.915Z",
+          "durationMs": 9647,
+          "exitCode": 0
+        },
+        {
+          "id": "web-data",
+          "label": "Web payload",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-03T03:38:53.930Z",
+              "completedAt": "2026-12-03T03:38:55.058Z",
+              "durationMs": 1129,
+              "exitCode": 0,
+              "status": "success"
+            }
+          ],
+          "startedAt": "2026-12-03T03:38:53.930Z",
+          "completedAt": "2026-12-03T03:38:55.058Z",
+          "durationMs": 1129,
+          "exitCode": 0
+        }
+      ],
+      "completedAt": "2026-12-03T03:38:55.134Z",
+      "afterTotal": 7035,
+      "netUniqueAdded": 151,
+      "duplicatesDropped": 7712,
+      "lifecycle": {
+        "continued": 6884,
+        "added": 151,
+        "sold": 0,
+        "reactivated": 0
+      },
+      "recent24h": {
+        "total": 151,
+        "bySource": {
+          "athome": 82,
+          "nifty": 27,
+          "suumo": 32,
+          "ur": 10
+        }
+      }
     }
   ]
 }
