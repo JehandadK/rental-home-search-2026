@@ -643,6 +643,25 @@ removed, and every collector now uses the headed Playwright browser.
   Katsushika 11), all ≥60㎡, 50 ≥70㎡, 47 at ≤¥150,000. **5497** archival rows,
   all geocoded; none SOLD.
 
+## 2026-12-04 refresh with the 60㎡ minimum, five sources at once (Playwright)
+
+- Run `2026-12-04T09-55-20-991Z-d1afab3e`: **PARTIAL** after the first pass,
+  755s, with `--concurrency 5` on the installed Google Chrome
+  (`PLAYWRIGHT_EXECUTABLE_PATH`, profile `.context/browser-profile`,
+  `ATHOME_VERIFY_WAIT_SECONDS=90`). UR failed after 401s, part-way through its
+  Saitama city sweep, with `page.evaluate: Target page, context or browser has
+  been closed`: its tab went away while the shared browser stayed open (cause
+  not captured). UR was kept as its saved snapshot; every other stage succeeded.
+- AtHome showed its verification page once at the start of its list stage and
+  went on within seconds; it did not show it in the availability stage.
+- **Availability stage**: 60 page loads, **47 homes checked: 42 gone, 5 still
+  listed, 0 unresolved**.
+- Source additions: SUUMO **20**, AtHome **25**, RoomSpot **4**, Nifty **18**
+  (Katsushika 8, Kawaguchi 6, Koshigaya 4, Soka 0, Noda 0).
+- **18 unique properties added after dedup**; **7058** archival rows; 7727
+  source duplicates merged; 4 new addresses geocoded, none unresolved.
+- Checks: `npm test` passes (1417 tests) and `npm run typecheck` is clean.
+
 ## 2026-12-03 refresh with the 60㎡ minimum, five sources at once (Playwright)
 
 - Run `2026-12-03T03-08-48-078Z-15fde307`: **SUCCESS** in one pass, 1807s, with
