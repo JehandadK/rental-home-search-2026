@@ -61,6 +61,38 @@ describe("UR sweep", () => {
     expect(sweep.unplaced).toEqual([{ code: "50_3880", name: "ハーモネスタワー松原" }]);
   });
 
+  describe("a room call UR answers HTTP 500 for", () => {
+    const failingRooms = (api: ReturnType<typeof fakeApi>, failures: number, status = 500) => {
+      const original = api.call.bind(api);
+      let left = failures;
+      api.call = async (endpoint, params) => {
+        if (endpoint === "bukken/detail/detail_room/" && left-- > 0) {
+          api.calls.push(`${endpoint}!${status}`);
+          throw new UrApiError(`UR API ${endpoint} failed: HTTP ${status} error`, status);
+        }
+        return original(endpoint, params);
+      };
+      return api;
+    };
+
+    it("is asked once more, and the sweep goes on when UR then answers", async () => {
+      const api = failingRooms(fakeApi(), 1);
+      const sweep = await sweepUr(api, options(["ur-50_4090-000030101"]));
+      expect(sweep.rooms.map((room) => room.id)).toEqual(["ur-50_4090-000010701"]);
+      expect(sweep.gone.map((room) => room.id)).toEqual(["ur-50_4090-000030101"]);
+      expect(api.calls.slice(3, 5)).toEqual(["bukken/detail/detail_room/!500", "bukken/detail/detail_room/#000010701"]);
+      // The repeated call is counted, so it is paced like any other.
+      expect(sweep.calls).toBe(6);
+    });
+
+    it("fails the sweep on a second 500, or on any other failure, and records no room as gone", async () => {
+      await expect(sweepUr(failingRooms(fakeApi(), 2), options())).rejects.toThrow("HTTP 500");
+      const api = failingRooms(fakeApi(), 1, 403);
+      await expect(sweepUr(api, options())).rejects.toThrow("HTTP 403");
+      expect(api.calls.filter((call) => call.includes("detail_room"))).toEqual(["bukken/detail/detail_room/!403"]);
+    });
+  });
+
   describe("a municipality UR answers HTTP 500 for", () => {
     const failing = (api: ReturnType<typeof fakeApi>, code: string) => {
       const original = api.call.bind(api);

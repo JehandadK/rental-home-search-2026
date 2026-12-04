@@ -62,6 +62,15 @@ export async function sweepUr(api: UrApi, options: UrSweepOptions): Promise<UrSw
     if (calls++) await options.pause();
     return api.call(endpoint, params);
   };
+  // UR answers an occasional HTTP 500 for one room among hundreds (2026-11-24, 2026-12-04), which
+  // would discard a 17-minute sweep. A room call is asked once more; a second 500 fails the sweep.
+  const roomCall: typeof call = async (endpoint, params) => {
+    try { return await call(endpoint, params); } catch (error) {
+      if (!(error instanceof UrApiError) || error.status !== 500) throw error;
+      options.log?.(`${endpoint}: UR answered HTTP 500; asking once more`);
+      return call(endpoint, params);
+    }
+  };
 
   const markers = new Map<string, UrMarker>(parseMarkers(await call("bukken/search/map_marker/", markerParams(options.box)))
     .map((marker) => [marker.code, marker]));
@@ -95,12 +104,12 @@ export async function sweepUr(api: UrApi, options: UrSweepOptions): Promise<UrSw
       estateOf.set(estate.code, { city, estate });
       const rooms: UrRoomRow[] = [];
       for (let page = 0; estate.roomCount > 0 && page < MAX_PAGES; page++) {
-        const rows = parseRoomRows(await call("bukken/detail/detail_bukken_room/", roomListParams(estate, page)));
+        const rows = parseRoomRows(await roomCall("bukken/detail/detail_bukken_room/", roomListParams(estate, page)));
         rooms.push(...rows.filter((row) => !rooms.some((known) => known.jkss === row.jkss)));
         if (rows.length < ROOMS_PER_PAGE || rooms.length >= (rows[0]?.roomCount ?? 0)) break;
       }
       for (const room of rooms) {
-        const detail = parseRoomDetail(await call("bukken/detail/detail_room/", roomDetailParams(estate, room.jkss)));
+        const detail = parseRoomDetail(await roomCall("bukken/detail/detail_room/", roomDetailParams(estate, room.jkss)));
         const listing = roomListing(city, estate, room, detail, capturedAt);
         seen.add(listing.id!);
         sweep.rooms.push(listing);
@@ -116,7 +125,7 @@ export async function sweepUr(api: UrApi, options: UrSweepOptions): Promise<UrSw
     const match = ROOM_ID.exec(id);
     const owner = match ? estateOf.get(match[1]) : undefined;
     if (!match || !owner || seen.has(id)) continue;
-    const detail = parseRoomDetail(await call("bukken/detail/detail_room/", roomDetailParams(owner.estate, match[2])));
+    const detail = parseRoomDetail(await roomCall("bukken/detail/detail_room/", roomDetailParams(owner.estate, match[2])));
     if (detail) sweep.stillAnswering.push(id);
     else sweep.gone.push({ id, checkedAt: options.now(), evidence: "UR detail_room returned no room (no longer advertised)" });
   }
