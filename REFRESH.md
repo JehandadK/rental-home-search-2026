@@ -643,24 +643,41 @@ removed, and every collector now uses the headed Playwright browser.
   Katsushika 11), all ≥60㎡, 50 ≥70㎡, 47 at ≤¥150,000. **5497** archival rows,
   all geocoded; none SOLD.
 
-## 2026-12-04 refresh with the 60㎡ minimum, five sources at once (Playwright)
+## 2026-12-04 refresh with the 60㎡ minimum, five sources at once — UR not loaded (Playwright)
 
-- Run `2026-12-04T09-55-20-991Z-d1afab3e`: **PARTIAL** after the first pass,
-  755s, with `--concurrency 5` on the installed Google Chrome
-  (`PLAYWRIGHT_EXECUTABLE_PATH`, profile `.context/browser-profile`,
-  `ATHOME_VERIFY_WAIT_SECONDS=90`). UR failed after 401s, part-way through its
-  Saitama city sweep, with `page.evaluate: Target page, context or browser has
-  been closed`: its tab went away while the shared browser stayed open (cause
-  not captured). UR was kept as its saved snapshot; every other stage succeeded.
+- Run `2026-12-04T09-55-20-991Z-d1afab3e`: **INTERRUPTED, UR still to retry**.
+  The first pass took 755s with `--concurrency 5` on the installed Google
+  Chrome (`PLAYWRIGHT_EXECUTABLE_PATH`, profile `.context/browser-profile`,
+  `ATHOME_VERIFY_WAIT_SECONDS=90`); every stage but UR succeeded, so SUUMO,
+  AtHome, RoomSpot and Nifty are loaded and UR is its 2026-12-03 snapshot.
+- **UR failed or was stopped three times**:
+  1. first pass, after 401s, part-way through the Saitama city sweep:
+     `page.evaluate: Target page, context or browser has been closed`. Its tab
+     went away while the shared browser stayed open (cause not captured).
+  2. `--resume`, after 1021s, every city swept:
+     `UR API bukken/detail/detail_room/ failed: HTTP 500 error`, the failure of
+     2026-11-24. One 500 for one room discarded the whole sweep.
+  3. `--resume` after the fix below, stopped by hand (SIGINT) after 1040s, with
+     every city swept and the held-room checks running, to finish the load
+     without waiting for UR. Nothing of the sweep was written.
+- **Fix**: a room call (`detail_bukken_room`, `detail_room`) that UR answers
+  HTTP 500 for is asked once more (`roomCall` in `src/collectors/ur/urCollector.ts`);
+  a second 500, or any other failure, still fails the sweep, so no room is
+  recorded gone from an error. Not yet proven against UR: attempt 3 was stopped
+  before it finished.
 - AtHome showed its verification page once at the start of its list stage and
   went on within seconds; it did not show it in the availability stage.
 - **Availability stage**: 60 page loads, **47 homes checked: 42 gone, 5 still
   listed, 0 unresolved**.
 - Source additions: SUUMO **20**, AtHome **25**, RoomSpot **4**, Nifty **18**
   (Katsushika 8, Kawaguchi 6, Koshigaya 4, Soka 0, Noda 0).
-- **18 unique properties added after dedup**; **7058** archival rows; 7727
-  source duplicates merged; 4 new addresses geocoded, none unresolved.
-- Checks: `npm test` passes (1417 tests) and `npm run typecheck` is clean.
+- **18 unique properties added after dedup**; 7058 archival rows after the
+  first pass and **7054** after the re-merge on resume, which folded 4 rows
+  into other listings as duplicate ads (their ids and ads are kept there);
+  7727 source duplicates merged; 4 new addresses geocoded, none unresolved.
+- Checks: `npm test` passes (1419 tests) and `npm run typecheck` is clean.
+- Next: `npm run refresh -- --resume` re-runs UR alone, then merge, geocode and
+  web payload.
 
 ## 2026-12-03 refresh with the 60㎡ minimum, five sources at once (Playwright)
 

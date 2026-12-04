@@ -26101,8 +26101,8 @@
       "schemaVersion": 1,
       "id": "2026-12-04T09-55-20-991Z-d1afab3e",
       "startedAt": "2026-12-04T09:55:20.991Z",
-      "updatedAt": "2026-12-04T10:07:55.562Z",
-      "status": "partial",
+      "updatedAt": "2026-12-04T10:44:51.516Z",
+      "status": "interrupted",
       "mode": "incremental",
       "skipNifty": false,
       "skipRoomspot": false,
@@ -26115,6 +26115,14 @@
         {
           "startedAt": "2026-12-04T09:55:20.991Z",
           "resume": false
+        },
+        {
+          "startedAt": "2026-12-04T10:08:50.809Z",
+          "resume": true
+        },
+        {
+          "startedAt": "2026-12-04T10:27:15.175Z",
+          "resume": true
         }
       ],
       "beforeTotal": 7035,
@@ -26190,7 +26198,7 @@
           "id": "ur",
           "label": "UR",
           "status": "failed",
-          "detail": "page.evaluate: Target page, context or browser has been closed",
+          "detail": "Interrupted before the stage reported completion",
           "attempts": [
             {
               "startedAt": "2026-12-04T09:55:34.291Z",
@@ -26199,11 +26207,26 @@
               "exitCode": 1,
               "status": "failed",
               "detail": "page.evaluate: Target page, context or browser has been closed"
+            },
+            {
+              "startedAt": "2026-12-04T10:09:00.692Z",
+              "completedAt": "2026-12-04T10:26:01.624Z",
+              "durationMs": 1020932,
+              "exitCode": 1,
+              "status": "failed",
+              "detail": "UR API bukken/detail/detail_room/ failed: HTTP 500 error"
+            },
+            {
+              "startedAt": "2026-12-04T10:27:31.321Z",
+              "completedAt": "2026-12-04T10:44:51.516Z",
+              "durationMs": 1040195,
+              "exitCode": null,
+              "status": "failed",
+              "detail": "Interrupted before the stage reported completion"
             }
           ],
-          "startedAt": "2026-12-04T09:55:34.291Z",
-          "completedAt": "2026-12-04T10:02:14.873Z",
-          "durationMs": 400582,
+          "startedAt": "2026-12-04T10:27:31.321Z",
+          "completedAt": "2026-12-04T10:44:51.516Z",
           "exitCode": 1
         },
         {
@@ -26374,13 +26397,21 @@
               "exitCode": 0,
               "status": "success",
               "discovered": 18
+            },
+            {
+              "startedAt": "2026-12-04T10:26:01.930Z",
+              "completedAt": "2026-12-04T10:26:14.234Z",
+              "durationMs": 12305,
+              "exitCode": 0,
+              "status": "success",
+              "discovered": 0
             }
           ],
-          "startedAt": "2026-12-04T10:07:29.721Z",
-          "completedAt": "2026-12-04T10:07:48.887Z",
-          "durationMs": 19166,
+          "startedAt": "2026-12-04T10:26:01.930Z",
+          "completedAt": "2026-12-04T10:26:14.234Z",
+          "durationMs": 12305,
           "exitCode": 0,
-          "discovered": 18
+          "discovered": 0
         },
         {
           "id": "enrich",
@@ -26393,11 +26424,18 @@
               "durationMs": 5399,
               "exitCode": 0,
               "status": "success"
+            },
+            {
+              "startedAt": "2026-12-04T10:26:14.251Z",
+              "completedAt": "2026-12-04T10:26:17.624Z",
+              "durationMs": 3373,
+              "exitCode": 0,
+              "status": "success"
             }
           ],
-          "startedAt": "2026-12-04T10:07:48.903Z",
-          "completedAt": "2026-12-04T10:07:54.301Z",
-          "durationMs": 5399,
+          "startedAt": "2026-12-04T10:26:14.251Z",
+          "completedAt": "2026-12-04T10:26:17.624Z",
+          "durationMs": 3373,
           "exitCode": 0
         },
         {
@@ -26411,21 +26449,28 @@
               "durationMs": 1169,
               "exitCode": 0,
               "status": "success"
+            },
+            {
+              "startedAt": "2026-12-04T10:26:17.639Z",
+              "completedAt": "2026-12-04T10:26:18.750Z",
+              "durationMs": 1111,
+              "exitCode": 0,
+              "status": "success"
             }
           ],
-          "startedAt": "2026-12-04T10:07:54.317Z",
-          "completedAt": "2026-12-04T10:07:55.486Z",
-          "durationMs": 1169,
+          "startedAt": "2026-12-04T10:26:17.639Z",
+          "completedAt": "2026-12-04T10:26:18.750Z",
+          "durationMs": 1111,
           "exitCode": 0
         }
       ],
-      "completedAt": "2026-12-04T10:07:55.562Z",
-      "afterTotal": 7058,
+      "completedAt": "2026-12-04T10:44:51.516Z",
+      "afterTotal": 7054,
       "netUniqueAdded": 18,
       "duplicatesDropped": 7727,
       "lifecycle": {
-        "continued": 7040,
-        "added": 18,
+        "continued": 7054,
+        "added": 0,
         "sold": 0,
         "reactivated": 0
       },
