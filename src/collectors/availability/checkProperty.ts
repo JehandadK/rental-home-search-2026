@@ -12,7 +12,7 @@
  * evidence is recorded: an `unknown` visit (verification page, timeout) is
  * reported but never written as gone.
  */
-import { adKey, type AvailabilityMap } from "../../domain/availability";
+import { recordedAvailability, type AvailabilityMap } from "../../domain/availability";
 import { sourceListings } from "../../domain/listingDedup";
 import type { AdAvailability, RawListing } from "../../domain/types";
 import { classifyAdVisit, type AdVerdict, type AdVisit } from "./classify";
@@ -60,7 +60,8 @@ export async function checkProperty(listing: RawListing, known: AvailabilityMap,
   let visited = false;
 
   for (const ad of ads) {
-    if (known[adKey(ad.source, ad.url, ad.id)]?.state === "gone" || ad.availability?.state === "gone") {
+    // A gone record for another SUUMO `bc` of the same `jnc` is another ad: this one still needs a visit.
+    if (recordedAvailability(ad, known)?.state === "gone" || ad.availability?.state === "gone") {
       goneCount++;
       result.ads.push({ source: ad.source, url: ad.url, verdict: "known-gone", evidence: "already recorded as gone" });
       continue;
