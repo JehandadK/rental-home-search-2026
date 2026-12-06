@@ -3,6 +3,7 @@ import {
   parkingMonthlyYen,
   computeMoveInCosts,
   DEFAULT_MOVE_IN_ASSUMPTIONS,
+  monthlyExtrasYen,
   monthlyOutlay,
   parkingChargeYen,
   scoredMonthlyCost,
@@ -337,5 +338,68 @@ describe("parking a household with a car would pay", () => {
     expect(scoredMonthlyCost(park(true, 8_000), false, 8_800)).toEqual({ yen: 80_000, parkingYen: 0, parkingAssumed: false });
     const extras = listing({ rent: 80_000, costs: { monthlyExtrasYen: 1_100 } });
     expect(scoredMonthlyCost(extras, false, 8_800).yen).toBe(monthlyOutlay(extras, false));
+  });
+});
+
+describe("a parking charge above the rent", () => {
+  const park = (rent: number, monthlyYen: number) =>
+    listing({ rent, parking: { available: true, monthlyYen, location: null, distanceM: 420, raw: "近隣420m126000円" } });
+
+  it("is taken for a misprint: unknown for scoring, still shown as printed", () => {
+    const misprint = park(83_000, 126_000);
+    expect(parkingChargeYen(misprint)).toBeNull();
+    expect(parkingMonthlyYen(misprint)).toBe(126_000);
+    const cost = stayCost(misprint, DEFAULT_MOVE_IN_ASSUMPTIONS, true);
+    expect(cost.parkingUnknown).toBe(true);
+    expect(cost.monthly).toBe(83_000);
+    expect(monthlyOutlay(misprint, true)).toBe(83_000);
+    expect(scoredMonthlyCost(misprint, true, 8_800)).toEqual({ yen: 91_800, parkingYen: 8_800, parkingAssumed: true });
+  });
+
+  it("applies to the nested costs.parkingYen too", () => {
+    expect(parkingChargeYen(listing({ rent: 83_000, costs: { parkingYen: 126_000 } }))).toBeNull();
+  });
+
+  it("keeps a high but plausible charge", () => {
+    const dear = park(213_000, 36_300);
+    expect(parkingChargeYen(dear)).toBe(36_300);
+    expect(stayCost(dear, DEFAULT_MOVE_IN_ASSUMPTIONS, true).parkingUnknown).toBe(false);
+    expect(scoredMonthlyCost(dear, true, 8_800).yen).toBe(249_300);
+  });
+});
+
+describe("a monthly extra that is really a one-off", () => {
+  it("moves a disinfection fee labelled monthly to the signing fees", () => {
+    const l = listing({ rent: 78_000, costs: { feeNotes: "備考：消毒代17050円(月額)" } });
+    expect(monthlyExtrasYen(l)).toBe(0);
+    expect(monthlyOutlay(l, false)).toBe(78_000);
+    const c = computeMoveInCosts(l);
+    expect(c.otherFeeItems).toEqual([{ label: "消毒代", yen: 17_050 }]);
+    expect(c.otherFees).toBe(17_050);
+  });
+
+  it("keeps legitimate recurring extras monthly", () => {
+    const a = listing({ rent: 95_000, costs: { feeNotes: "町会費:4800円/月" } });
+    expect(monthlyExtrasYen(a)).toBe(4_800);
+    expect(computeMoveInCosts(a).otherFeeItems).toEqual([]);
+    const b = listing({ rent: 89_500, costs: { feeNotes: "サイワクラブ会費 3000円/月、サイワあんしんサポート 2750円/月" } });
+    expect(monthlyExtrasYen(b)).toBe(5_750);
+    expect(computeMoveInCosts(b).otherFeeItems).toEqual([]);
+  });
+
+  it("applies the same threshold to a stored monthly total with no fee notes", () => {
+    const l = listing({ rent: 86_000, costs: { monthlyExtrasYen: 24_880 } });
+    expect(monthlyExtrasYen(l)).toBe(0);
+    expect(monthlyOutlay(l, false)).toBe(86_000);
+    expect(computeMoveInCosts(l).otherFeeItems).toEqual([{ label: "Extras listed as monthly", yen: 24_880 }]);
+    const small = listing({ rent: 86_000, costs: { monthlyExtrasYen: 1_100 } });
+    expect(monthlyExtrasYen(small)).toBe(1_100);
+    expect(computeMoveInCosts(small).otherFeeItems).toEqual([]);
+  });
+
+  it("still drops a relabelled item that exceeds a month's rent", () => {
+    const l = listing({ rent: 60_000, costs: { feeNotes: "消毒代70000円(月額)" } });
+    expect(monthlyExtrasYen(l)).toBe(0);
+    expect(computeMoveInCosts(l).otherFeeItems).toEqual([]);
   });
 });

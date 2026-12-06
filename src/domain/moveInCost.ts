@@ -164,29 +164,73 @@ export function computeMoveInCosts(
 }
 
 /**
- * Signing charges beyond the modelled ones. Itemised from the fee notes
- * when they carry any amounts; otherwise the stored `oneOffFeesYen` total,
- * which comes from another portal's text that this listing no longer holds.
+ * A single recurring extra above this share of the rent is taken for a one-off
+ * the ad mislabelled as monthly ("消毒代17050円(月額)" on a ¥78,000 flat:
+ * disinfection is always paid at signing; "くらしーど24880円(月額)" on ¥85–96k
+ * flats: a support package sold per contract). Legitimate recurring extras in
+ * the data total at most ¥5,750 and each is under 7% of the rent (町会費 4,800
+ * on 95,000; サイワクラブ会費 3,000; 水道料 4,500 on 110,000; バイク置場
+ * 3,300), while the mislabelled ones are 22–29%.
+ */
+export const MONTHLY_EXTRA_ONE_OFF_RENT_SHARE = 0.1;
+
+/** Label for a stored monthly-extras total moved to the signing fees. */
+const MISFILED_MONTHLY_LABEL = "Extras listed as monthly";
+
+interface ExtraCharges {
+  /** Signing charges beyond the modelled ones, before the typo filter. */
+  signing: readonly FeeItem[];
+  /** Recurring charges outside rent that plausibly recur. */
+  monthly: readonly FeeItem[];
+}
+
+/**
+ * Split the ad's extra charges into signing and monthly ones. Itemised from
+ * the fee notes when they carry any amounts; otherwise the stored
+ * `oneOffFeesYen` and `monthlyExtrasYen` totals, which come from another
+ * portal's text that this listing no longer holds. A monthly figure above
+ * `MONTHLY_EXTRA_ONE_OFF_RENT_SHARE` of the rent moves to the signing side.
+ */
+function extraCharges(listing: EnrichedListing): ExtraCharges {
+  const { rent } = listing;
+  const tooBigForMonthly = (yen: number) => rent > 0 && yen > rent * MONTHLY_EXTRA_ONE_OFF_RENT_SHARE;
+  const notes = parseFeeNotes(listing.costs?.feeNotes);
+  if (notes.hasAmounts) {
+    return {
+      signing: [...notes.signing, ...notes.monthly.filter(({ yen }) => tooBigForMonthly(yen))],
+      monthly: notes.monthly.filter(({ yen }) => !tooBigForMonthly(yen)),
+    };
+  }
+  const oneOff = listing.costs?.oneOffFeesYen;
+  const monthly = listing.costs?.monthlyExtrasYen;
+  const signing: FeeItem[] = oneOff ? [{ label: "Other one-off fees", yen: oneOff }] : [];
+  if (!monthly) return { signing, monthly: [] };
+  if (tooBigForMonthly(monthly)) {
+    return { signing: [...signing, { label: MISFILED_MONTHLY_LABEL, yen: monthly }], monthly: [] };
+  }
+  return { signing, monthly: [{ label: "Monthly extras", yen: monthly }] };
+}
+
+/**
+ * Signing charges beyond the modelled ones (see `extraCharges`), including a
+ * "monthly" extra that is really a one-off.
  *
  * A single item costing more than a month's rent is taken for a typo in the
  * ad ("ホームアシスト2416500円" on a ¥62,000 flat) and left out: real ones —
  * key exchange, deodorising, a disaster kit — are a fraction of the rent.
  */
 function otherSigningFees(listing: EnrichedListing): readonly FeeItem[] {
-  const notes = parseFeeNotes(listing.costs?.feeNotes);
-  if (notes.hasAmounts) return notes.signing.filter(({ yen }) => listing.rent <= 0 || yen <= listing.rent);
-  const stored = listing.costs?.oneOffFeesYen;
-  return stored ? [{ label: "Other one-off fees", yen: stored }] : [];
+  return extraCharges(listing).signing.filter(({ yen }) => listing.rent <= 0 || yen <= listing.rent);
 }
 
 /**
  * Recurring monthly charges outside rent: itemised from the fee notes when
- * they carry amounts, else the stored `monthlyExtrasYen`.
+ * they carry amounts, else the stored `monthlyExtrasYen`. An item above
+ * `MONTHLY_EXTRA_ONE_OFF_RENT_SHARE` of the rent is not counted: it is a
+ * one-off mislabelled as monthly and is costed once at signing instead.
  */
 export function monthlyExtrasYen(listing: EnrichedListing): number {
-  const notes = parseFeeNotes(listing.costs?.feeNotes);
-  if (notes.hasAmounts) return sumFees(notes.monthly);
-  return listing.costs?.monthlyExtrasYen ?? 0;
+  return sumFees(extraCharges(listing).monthly);
 }
 
 /** First value that the source actually stated (0 is a real value, null is not). */
@@ -237,17 +281,24 @@ export function parkingInfo(listing: EnrichedListing): ParkingInfo | null {
 
 /**
  * What keeping a car at this home costs each month, or null when the ad does
- * not settle it. Three cases are unknown, and none of them is ¥0:
+ * not settle it. Four cases are unknown, and none of them is ¥0:
  *
  *   - the ad says nothing about parking;
  *   - it states a space without a price;
  *   - it states that there is no space: the car then goes to a monthly lot
- *     nearby, at a price the ad does not give.
+ *     nearby, at a price the ad does not give;
+ *   - it states a charge above the rent, which is a misprint ("近隣420m126000円"
+ *     on a ¥83,000 flat, almost certainly 12,600; real charges run ¥550–36,300
+ *     on rents of ¥55k and up). Like a missing price, it falls back to the
+ *     assumed typical charge in the score. `parkingMonthlyYen` still shows the
+ *     figure as printed.
  */
 export function parkingChargeYen(listing: EnrichedListing): number | null {
   const structured = parkingInfo(listing);
   if (structured && !structured.available) return null;
-  return structured ? structured.monthlyYen : listing.costs?.parkingYen ?? null;
+  const stated = structured ? structured.monthlyYen : listing.costs?.parkingYen ?? null;
+  if (stated != null && listing.rent > 0 && stated > listing.rent) return null;
+  return stated;
 }
 
 /**
