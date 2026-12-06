@@ -15,12 +15,12 @@
  *
  * Safety features:
  *   - atomic writes (temp file + rename) so a crash cannot truncate data
- *   - timestamped backups of every file before it is replaced
+ *   - a gzipped backup of each file as it stood before a run first replaced it (backups.ts)
  *   - a shrink guard that refuses to persist a scrape that lost a large
  *     share of its listings (parser broke, site redesign, network failure)
  */
-import { createHash, randomUUID } from "node:crypto";
-import { copyFile, mkdir, readFile, readdir, unlink } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readFile, readdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { RawListing } from "../../domain/types";
@@ -37,6 +37,7 @@ import {
   writeJsonAtomicallyUnlocked,
 } from "../../node/jsonFile";
 import { DATA_DIR } from "../../node/dataPaths";
+import { backupOncePerRun } from "./backups";
 
 export { DATA_DIR };
 export const SOURCES_DIR = join(DATA_DIR, "sources");
@@ -45,9 +46,6 @@ export const RAW_PATH = join(DATA_DIR, "listings_raw.json");
 export const MANIFEST_PATH = join(SOURCES_DIR, "_manifest.json");
 /** The managed reference catalog (cities, boundaries, places). */
 export const REFERENCE_CATALOG_DIR = join(DATA_DIR, "reference", "v1");
-
-/** Keep this many historical copies of each file. */
-const BACKUPS_PER_FILE = 10;
 
 /**
  * A scrape that returns less than this fraction of the previous run is
@@ -104,26 +102,9 @@ export interface BuildManifest {
 /** Write JSON under a per-file lock using a unique temp file and atomic rename. */
 export { atomicWriteJson };
 
-/** Copy a file into a backup directory before it is replaced, pruning old copies. */
-async function backupFileIn(path: string, backupDir: string): Promise<string | null> {
-  if (!existsSync(path)) return null;
-  await mkdir(backupDir, { recursive: true });
-  const stamp = `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}-${randomUUID()}`;
-  const name = basename(path, ".json");
-  const dest = join(backupDir, `${name}-${stamp}.json`);
-  await copyFile(path, dest);
-
-  const stale = (await readdir(backupDir))
-    .filter((f) => f.startsWith(`${name}-`) && f.endsWith(".json"))
-    .sort()
-    .slice(0, -BACKUPS_PER_FILE);
-  for (const file of stale) await unlink(join(backupDir, file));
-  return dest;
-}
-
-/** Copy a file into the repository's standard .backups/ directory. */
+/** Back a file up into the repository's standard .backups/ directory, once per run (backups.ts). */
 export async function backupFile(path: string): Promise<string | null> {
-  return backupFileIn(path, BACKUP_DIR);
+  return backupOncePerRun(path, BACKUP_DIR);
 }
 
 export class ShrinkGuardError extends Error {}
@@ -209,7 +190,8 @@ export class JsonSourceStore {
       bodyRecord.committedAt = new Date().toISOString();
       const body = bodyRecord as unknown as Omit<SourceFile, "revision">;
 
-      const backup = await backupFileIn(path, this.backupDir);
+      // Null when this run already holds the file's pre-run state.
+      const backup = await backupOncePerRun(path, this.backupDir);
       const revision = hashRevision(JSON.stringify(body));
       const payload: SourceFile = { ...body, revision };
       await writeJsonAtomicallyUnlocked(path, payload);

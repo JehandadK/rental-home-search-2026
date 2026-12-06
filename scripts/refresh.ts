@@ -19,6 +19,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { DATA_DIR, MANIFEST_PATH, type BuildManifest } from "../src/storage/json/dataStore";
+import { BACKUP_RUN_ENV } from "../src/storage/json/backups";
 import { REPO_ROOT } from "../src/node/dataPaths";
 import {
   acquireRefreshLock,
@@ -166,7 +167,8 @@ async function executeStage(
   const child = spawn(npm, definition.args, {
     cwd: ROOT,
     // Stages attach to the shared browser, or else only AtHome launches the persistent profile.
-    env: stageEnv(definition.id, { ...process.env, ...definition.env }),
+    // Every stage of a run shares its id, so each data file is backed up once per run (backups.ts).
+    env: stageEnv(definition.id, { ...process.env, ...definition.env, [BACKUP_RUN_ENV]: run.id }),
   });
   let stdout = "", stderr = "";
   // Prefix streamed lines so concurrent collectors stay attributable.
