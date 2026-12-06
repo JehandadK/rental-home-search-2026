@@ -100,7 +100,7 @@ describe("JSON source-store revision safety", () => {
       expectedRevision: previous!.revision!,
     });
     expect(result.revision).not.toBe(previous?.revision);
-    await expect(readFile(path, "utf8")).resolves.toContain(`"revision": "${result.revision}"`);
+    expect(JSON.parse(await readFile(path, "utf8"))).toMatchObject({ revision: result.revision });
   });
 
   it("preserves unknown legacy fields when an older writer updates a source", async () => {
@@ -113,7 +113,7 @@ describe("JSON source-store revision safety", () => {
     await store.writeSource(source([listing("1"), listing("2")], "updated"), {
       expectedRevision: previous!.revision!,
     });
-    await expect(readFile(path, "utf8")).resolves.toContain('"sourceSpecificExtension": {\n    "retained": true');
+    expect(JSON.parse(await readFile(path, "utf8"))).toMatchObject({ sourceSpecificExtension: { retained: true } });
   });
 
   it("keeps the source unchanged when the shrink guard rejects a write", async () => {
@@ -130,5 +130,29 @@ describe("JSON source-store revision safety", () => {
       revision: initial.revision,
       count: 4,
     });
+  });
+
+  it("writes a source file on one line and reads it back unchanged", async () => {
+    const store = await makeStore();
+    const written = await store.writeSource(source([listing("a"), listing("b")], "2026-12-04T10:00:00.000Z"), { expectedRevision: null });
+    const text = await readFile(store.sourcePath("fixture"), "utf8");
+    expect(text.trimEnd().split("\n")).toHaveLength(1);
+    expect(text).not.toMatch(/\n {2}/);
+    const read = (await store.readSource("fixture"))!;
+    expect(read.listings.map((row) => row.id)).toEqual(["a", "b"]);
+    expect(read.revision).toBe(written.revision);
+  });
+
+  it("still reads an indented source file written before, and rewrites it on one line at its next change", async () => {
+    const store = await makeStore();
+    const first = await store.writeSource(source([listing("a")], "2026-12-04T10:00:00.000Z"), { expectedRevision: null });
+    const path = store.sourcePath("fixture");
+    await writeFile(path, `${JSON.stringify(JSON.parse(await readFile(path, "utf8")), null, 2)}\n`);
+    expect((await store.readSource("fixture"))!.revision).toBe(first.revision);
+    // An identical write is a no-op: the file is not rewritten merely to change its formatting.
+    await store.writeSource(source([listing("a")], "2026-12-04T10:00:00.000Z"), { expectedRevision: first.revision });
+    expect(await readFile(path, "utf8")).toContain("\n  ");
+    await store.writeSource(source([listing("a"), listing("b")], "2026-12-04T11:00:00.000Z"), { expectedRevision: first.revision });
+    expect((await readFile(path, "utf8")).trimEnd().split("\n")).toHaveLength(1);
   });
 });

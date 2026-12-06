@@ -194,7 +194,8 @@ export class JsonSourceStore {
       const backup = await backupOncePerRun(path, this.backupDir);
       const revision = hashRevision(JSON.stringify(body));
       const payload: SourceFile = { ...body, revision };
-      await writeJsonAtomicallyUnlocked(path, payload);
+      // One line: indentation was most of a source file's size, and nobody reads these by hand.
+      await writeJsonAtomicallyUnlocked(path, payload, { compact: true });
       return { path, previousCount, backup, revision };
     }));
   }
