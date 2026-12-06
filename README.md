@@ -34,6 +34,7 @@ npm run dev        # http://localhost:5173, with the API at /api/v1 (Swagger: /a
 ```bash
 npm test           # unit tests for the scoring engine and geo math
 npm run build      # data:web + typecheck + production build + release check → dist/
+npm run check      # typecheck + tests + build: what CI runs (.github/workflows/check.yml)
 npm run rank       # print the current top listings in the terminal
 npm run rank -- -n 30
 ```
