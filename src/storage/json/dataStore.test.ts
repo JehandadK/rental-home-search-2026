@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { RawListing } from "../../domain/types";
-import { JsonSourceStore, RevisionConflictError, ShrinkGuardError } from "./dataStore";
+import { JsonSourceStore, mergeSourceSnapshots, RevisionConflictError, ShrinkGuardError, type SourceFile } from "./dataStore";
 
 const roots: string[] = [];
 
@@ -154,5 +154,70 @@ describe("JSON source-store revision safety", () => {
     expect(await readFile(path, "utf8")).toContain("\n  ");
     await store.writeSource(source([listing("a"), listing("b")], "2026-12-04T11:00:00.000Z"), { expectedRevision: first.revision });
     expect((await readFile(path, "utf8")).trimEnd().split("\n")).toHaveLength(1);
+  });
+});
+
+/**
+ * `buildRaw` deduplicates three times: the captured ads, the previous build,
+ * and (for incremental sources) the overlay of the two. The last two run over
+ * rows an earlier pass already produced, which looks redundant but is not: a
+ * pass can join merged rows that an earlier one kept apart. These pin that.
+ */
+describe("buildRaw's deduplication passes", () => {
+  const BUILT_AT = "2026-12-06T00:00:00.000Z";
+  const unit = (overrides: Partial<RawListing>): RawListing => ({
+    name: "エステートピア峠",
+    address: "埼玉県草加市松江1丁目2-3",
+    rent: 70_000,
+    layout: "2DK",
+    sizeM2: 43.31,
+    builtYear: 1990,
+    stationWalkMin: 10,
+    url: null,
+    source: "athome",
+    ...overrides,
+  });
+  const snapshot = (name: string, listings: RawListing[], completeSnapshot: boolean): SourceFile => ({
+    source: name, scrapedAt: "2026-12-05T00:00:00.000Z", count: listings.length, completeSnapshot, listings,
+  });
+  const ref = (source: string, id: string, url: string) => ({ source, id, url });
+
+  it("collapses two rows of the previous build that one SUUMO room joins, so the room is sold once, not twice", () => {
+    // Two rows an earlier build kept apart; their SUUMO copies carry one room code.
+    // The rents differ, so only the previous-build pass can see they are one room.
+    const athome = unit({
+      id: "athome-1", url: "https://www.athome.co.jp/chintai/1/", status: "active", firstSeenAt: "2026-11-01T00:00:00.000Z",
+      sourceListings: [ref("athome", "athome-1", "https://www.athome.co.jp/chintai/1/"), ref("suumo", "suumo-a", "https://suumo.jp/chintai/jnc_000111/?bc=1")],
+    });
+    const nifty = unit({
+      id: "nifty-1", name: "エステートピア峠 南館", source: "nifty", rent: 90_000, url: "https://myhome.nifty.com/1/", status: "active",
+      firstSeenAt: "2026-11-02T00:00:00.000Z",
+      sourceListings: [ref("nifty", "nifty-1", "https://myhome.nifty.com/1/"), ref("suumo", "suumo-b", "https://suumo.jp/chintai/jnc_000111/?bc=2")],
+    });
+    const other = unit({ id: "athome-2", name: "別の建物", address: "埼玉県越谷市大沢3丁目", url: "https://www.athome.co.jp/chintai/2/" });
+
+    const { listings, manifest } = mergeSourceSnapshots([snapshot("athome", [other], true)], [athome, nifty], () => BUILT_AT);
+
+    const sold = listings.filter((row) => row.status === "sold");
+    expect(sold).toHaveLength(1);
+    expect(sold[0].sourceListings?.map((reference) => reference.id).sort()).toEqual(["athome-1", "nifty-1", "suumo-a", "suumo-b"]);
+    expect(listings).toHaveLength(2);
+    expect(manifest.total).toBe(2);
+  });
+
+  it("folds a carried-forward row into the fresh ad for the same room when a source is incremental", () => {
+    // The previous build's nifty row names the room number; the fresh athome ad does not.
+    // Their tracking keys differ, so only the overlay pass makes them one row.
+    const previous = unit({
+      id: "nifty-9", name: "エステートピア峠 103", source: "nifty", url: "https://myhome.nifty.com/9/",
+      status: "active", firstSeenAt: "2026-11-01T00:00:00.000Z", lastSeenAt: "2026-11-30T00:00:00.000Z",
+    });
+    const fresh = unit({ id: "athome-9", url: "https://www.athome.co.jp/chintai/9/" });
+
+    const { listings } = mergeSourceSnapshots([snapshot("athome", [fresh], false)], [previous], () => BUILT_AT);
+
+    expect(listings).toHaveLength(1);
+    expect(listings[0]).toMatchObject({ id: "athome-9", status: "active", firstSeenAt: "2026-11-01T00:00:00.000Z" });
+    expect(listings[0].sourceListings?.map((reference) => reference.id).sort()).toEqual(["athome-9", "nifty-9"]);
   });
 });

@@ -49,12 +49,34 @@ async function readStoredDocument(dir: string, name: string): Promise<StoredDocu
   return { doc, text };
 }
 
+/** Files read at once: enough to keep the disk busy, few enough to stay clear of the open-file limit. */
+const READ_CONCURRENCY = 64;
+
+/**
+ * Every document, keyed in file-name order. Files are read a bounded number at
+ * a time (there are ~15,600), but the map is filled in sorted order and a bad
+ * file fails the read as the first bad file in that order would, so the result
+ * is the same as reading them one by one.
+ */
 async function readStoredDocuments(dir: string): Promise<Map<string, StoredDocument>> {
   const stored = new Map<string, StoredDocument>();
   if (!existsSync(dir)) return stored;
-  for (const name of (await readdir(dir)).filter((file) => FILE_NAME.test(file)).sort()) {
-    const document = await readStoredDocument(dir, name);
-    stored.set(document.doc.propertyId, document);
+  const names = (await readdir(dir)).filter((file) => FILE_NAME.test(file)).sort();
+  const results: PromiseSettledResult<StoredDocument>[] = new Array(names.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < names.length) {
+      const index = next++;
+      results[index] = await readStoredDocument(dir, names[index]).then(
+        (value) => ({ status: "fulfilled", value }) as const,
+        (reason: unknown) => ({ status: "rejected", reason }) as const,
+      );
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, names.length) }, worker));
+  for (const result of results) {
+    if (result.status === "rejected") throw result.reason;
+    stored.set(result.value.doc.propertyId, result.value);
   }
   return stored;
 }

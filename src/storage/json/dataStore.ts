@@ -239,6 +239,33 @@ export async function buildRaw(): Promise<BuildManifest> {
 
 async function buildRawUnlocked(): Promise<BuildManifest> {
   const sources = await listSources();
+  const previousRaw: RawListing[] = existsSync(RAW_PATH)
+    ? (JSON.parse(await readFile(RAW_PATH, "utf8")) as RawListing[])
+    : [];
+  const { listings, manifest } = mergeSourceSnapshots(sources, previousRaw);
+
+  await backupFile(RAW_PATH);
+  await atomicWriteJson(RAW_PATH, listings);
+  await atomicWriteJson(MANIFEST_PATH, manifest);
+  return manifest;
+}
+
+/**
+ * The pure part of `buildRaw`: the rows `listings_raw.json` gets and the
+ * manifest beside it, from the source files and the previous build.
+ *
+ * Each of the three `deduplicateListings` passes is load-bearing. A pass is
+ * not a no-op on rows an earlier pass produced: merged rows are groups, and a
+ * second pass can join two groups that the first kept apart through their
+ * individual ads (on the real data, re-running it over its own output folds
+ * 43 more rows). So the previous build and the overlay are each deduplicated
+ * on their own, even though both are made of already-deduplicated rows.
+ */
+export function mergeSourceSnapshots(
+  sources: readonly SourceFile[],
+  previousRaw: readonly RawListing[],
+  now: () => string = () => new Date().toISOString(),
+): { listings: RawListing[]; manifest: BuildManifest } {
   const captured: RawListing[] = [];
   const contributed = new Map<string, number>();
   const dropped = new Map<string, number>();
@@ -260,13 +287,10 @@ async function buildRawUnlocked(): Promise<BuildManifest> {
     }
   }
 
-  const previousRaw: RawListing[] = existsSync(RAW_PATH)
-    ? (JSON.parse(await readFile(RAW_PATH, "utf8")) as RawListing[])
-    : [];
   // Also clean up duplicates retained by older builds. Without this, lifecycle
   // reconciliation would append the losing historical ad back as SOLD.
   const previous = deduplicateListings(previousRaw);
-  const builtAt = new Date().toISOString();
+  const builtAt = now();
   // An incremental source cannot establish that an unseen property was sold.
   // Reconcile removals only after complete snapshots of every source; during
   // discovery builds we overlay current data onto prior history so nothing is
@@ -282,7 +306,8 @@ async function buildRawUnlocked(): Promise<BuildManifest> {
   // A historical ad absorbed into a fresher row above (e.g. a portal's repeat
   // ad whose price moved) would otherwise be appended once more as SOLD — a
   // ghost duplicate of a room that is still active. Retire those: their links
-  // already live on inside the absorbing row's sourceListings.
+  // already live on inside the absorbing row's sourceListings. Sold rows are
+  // few (3 against ~7,050 active on the real data, ~2 ms), so this stays a scan.
   const activeRows = reconciled.listings.filter((listing) => listing.status !== "sold");
   reconciled.listings = reconciled.listings.filter(
     (listing) =>
@@ -309,11 +334,7 @@ async function buildRawUnlocked(): Promise<BuildManifest> {
       duplicatesDropped: dropped.get(s.source) ?? 0,
     })),
   };
-
-  await backupFile(RAW_PATH);
-  await atomicWriteJson(RAW_PATH, reconciled.listings);
-  await atomicWriteJson(MANIFEST_PATH, manifest);
-  return manifest;
+  return { listings: reconciled.listings, manifest };
 }
 
 /** Fresh records first; carry prior records absent from a partial refresh. */

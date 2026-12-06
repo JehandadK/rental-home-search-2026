@@ -13,7 +13,7 @@
  * geocoder audit string wastes ~1 MB. This derivative removes only those
  * redundant fields; costs, lifecycle, parking and listing details remain.
  */
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { atomicWriteJson, DATA_DIR, REFERENCE_CATALOG_DIR } from "../src/storage/json/dataStore";
 import { JsonReferenceDataRepository } from "../src/storage/json/jsonReferenceDataRepository";
@@ -39,7 +39,8 @@ const OUTPUT = join(WEB_PUBLISH_DIR, "listings.json");
 const REFERENCE_OUTPUT = join(WEB_PUBLISH_DIR, "reference.json");
 const UR_ROOMS_OUTPUT = join(WEB_PUBLISH_DIR, UR_ROOMS_ASSET);
 
-const listings = JSON.parse(await readFile(INPUT, "utf8")) as EnrichedListing[];
+const inputText = await readFile(INPUT, "utf8");
+const listings = JSON.parse(inputText) as EnrichedListing[];
 // Keep the browser payload clean even when listings.json came from an older
 // build. `data:build` uses the same matcher, while this is a final safeguard.
 const availability = await readAvailability();
@@ -89,8 +90,9 @@ await mkdir(WEB_PUBLISH_DIR, { recursive: true });
 await atomicWriteJson(OUTPUT, payload, { compact: true });
 // Compact: the Kanto boundaries are ~100k coordinates, a third the size without indentation.
 await atomicWriteJson(REFERENCE_OUTPUT, reference, { compact: true });
-const before = Buffer.byteLength(JSON.stringify(listings));
-const after = Buffer.byteLength(JSON.stringify(payload));
+// Sizes of the files as they are on disk, not of a second serialization of each made only to measure it.
+const before = Buffer.byteLength(inputText);
+const after = (await stat(OUTPUT)).size;
 console.log(
   `Wrote ${OUTPUT}: ${compact.length} listings (${listings.length - uniqueListings.length} duplicates merged), ` +
     `${(after / 1024).toFixed(0)} KiB (${Math.round((1 - after / before) * 100)}% smaller than listings.json)`,
