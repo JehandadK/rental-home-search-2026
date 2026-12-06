@@ -79,10 +79,48 @@ export function listingAdKey(source: string, url: string | null | undefined, id?
 const newer = (a?: AdAvailability, b?: AdAvailability): AdAvailability | undefined =>
   !a ? b : !b ? a : Date.parse(b.checkedAt) > Date.parse(a.checkedAt) ? b : a;
 
+const suumoBc = (url: string | null | undefined) => (url ? /[?&]bc=(\d+)/.exec(url)?.[1] : undefined);
+
+/**
+ * Whether a check made at `checkedUrl` is about the ad at `adUrl`, both under
+ * the same {@link adKey}. Records are stored per `adKey`, which for SUUMO is
+ * the `jnc` page alone, but a `jnc` is reused for another room once its `bc`
+ * ends (see {@link listingAdKey}). So when both URLs name a `bc` they must name
+ * the same one; when either lacks it the two cannot be told apart and the
+ * check applies, as it always has.
+ */
+function checkCoversAd(source: string, adUrl: string | null | undefined, checkedUrl: string | undefined): boolean {
+  if (source !== "suumo") return true;
+  const adBc = suumoBc(adUrl);
+  const checkedBc = suumoBc(checkedUrl);
+  return !adBc || !checkedBc || adBc === checkedBc;
+}
+
+/** A stored record, optionally with the earlier checks kept beside it (`data/availability.json`). */
+type RecordWithHistory = AvailabilityMap[string] & { history?: readonly (AdAvailability & { url?: string })[] };
+
+/**
+ * The newest check in `records` that is about this very ad. The record under
+ * the ad's {@link adKey} is used when it was made for this ad; otherwise its
+ * history may hold an earlier check that was (a SUUMO `jnc` checked under
+ * several `bc` codes keeps each check's URL there). A check made for another
+ * `bc` of the same `jnc` never applies: that was a different advertisement.
+ */
+export function recordedAvailability(ref: SourceListingReference, records?: AvailabilityMap): AdAvailability | undefined {
+  const record = records?.[adKey(ref.source, ref.url, ref.id)] as RecordWithHistory | undefined;
+  if (!record) return undefined;
+  const checks = [{ ...record, url: record.url as string | undefined }, ...(record.history ?? [])];
+  let best: AdAvailability | undefined;
+  for (const check of checks) {
+    if (!checkCoversAd(ref.source, ref.url, check.url)) continue;
+    best = newer(best, { state: check.state, checkedAt: check.checkedAt, evidence: check.evidence, method: check.method });
+  }
+  return best;
+}
+
 /** The latest known state of one ad, from its own record and an extra map (e.g. manual marks). */
 export function adAvailability(ref: SourceListingReference, extra?: AvailabilityMap): AdAvailability | undefined {
-  const record = extra?.[adKey(ref.source, ref.url, ref.id)];
-  return newer(ref.availability, record && { state: record.state, checkedAt: record.checkedAt, evidence: record.evidence, method: record.method });
+  return newer(ref.availability, recordedAvailability(ref, extra));
 }
 
 /** True when the listing has ads and every one of them is known to be gone. */

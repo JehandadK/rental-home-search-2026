@@ -102,6 +102,47 @@ describe("withAvailability", () => {
   });
 });
 
+describe("a SUUMO jnc re-posted under a new bc", () => {
+  // Records are stored per jnc; once a bc ends, SUUMO shows another room under the same jnc.
+  const OLD_BC = "https://suumo.jp/chintai/jnc_000109828511/?bc=100526940814";
+  const NEW_BC = "https://suumo.jp/chintai/jnc_000109828511/?bc=100599999999";
+  const goneOld: AvailabilityMap = { [adKey("suumo", OLD_BC)]: { ...gone(), source: "suumo", url: OLD_BC } };
+
+  it("a gone record keyed by the jnc still applies to the ad it was recorded for", () => {
+    expect(adAvailability({ source: "suumo", url: OLD_BC }, goneOld)?.state).toBe("gone");
+    expect(adAvailability({ source: "suumo", url: "https://suumo.jp/chintai/jnc_000109828511/" }, goneOld)?.state).toBe("gone");
+  });
+
+  it("does not apply to the re-posted ad, which stays live", () => {
+    expect(adAvailability({ source: "suumo", url: NEW_BC }, goneOld)).toBeUndefined();
+    const reposted = listing({ sourceListings: [{ source: "suumo", url: NEW_BC }, { source: "athome", url: ATHOME, availability: gone() }] });
+    const merged = withAvailability(reposted, goneOld);
+    expect(merged).toBe(reposted);
+    expect(isRentedOut(merged)).toBe(false);
+    expect(isLikelyRented(merged)).toBe(false);
+  });
+
+  it("finds this ad's own check in the history when a later check of another bc became the record", () => {
+    const records: AvailabilityMap = { [adKey("suumo", NEW_BC)]: {
+      ...listed("2026-10-05T00:00:00.000Z"), source: "suumo", url: NEW_BC,
+      history: [{ ...gone("2026-09-30T00:00:00.000Z"), url: OLD_BC }],
+    } as AvailabilityMap[string] };
+    expect(adAvailability({ source: "suumo", url: OLD_BC }, records)?.state).toBe("gone");
+    expect(adAvailability({ source: "suumo", url: NEW_BC }, records)?.state).toBe("listed");
+  });
+
+  it("applies a browser mark to its own bc only (marks use the same jnc key)", () => {
+    const marks: AvailabilityMap = { [adKey("suumo", OLD_BC)]: { ...gone(), method: "manual", evidence: "marked gone by hand", source: "suumo", url: OLD_BC } };
+    expect(adAvailability({ source: "suumo", url: OLD_BC }, marks)?.method).toBe("manual");
+    expect(adAvailability({ source: "suumo", url: NEW_BC }, marks)).toBeUndefined();
+  });
+
+  it("leaves other portals keyed as before", () => {
+    const other = "https://www.athome.co.jp/chintai/1132839134/?DOWN=2";
+    expect(adAvailability({ source: "athome", url: other }, { [adKey("athome", ATHOME)]: { ...gone(), source: "athome", url: ATHOME } })?.state).toBe("gone");
+  });
+});
+
 describe("filters and counts", () => {
   const rented = listing({ sourceListings: [{ source: "suumo", url: SUUMO, availability: gone() }, { source: "athome", url: ATHOME, availability: gone() }] });
   it("hides rented-out properties by default, and can show or isolate them", () => {

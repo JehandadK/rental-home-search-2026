@@ -95,6 +95,19 @@ describe("checkProperty", () => {
     expect(result.ads.map((ad) => ad.verdict)).toEqual(["known-gone", "known-gone", "gone"]);
   });
 
+  it("visits a re-posted SUUMO ad whose jnc is recorded gone under another bc", async () => {
+    const reposted = "https://suumo.jp/chintai/jnc_000000000001/?bc=2";
+    const known: AvailabilityMap = {
+      [adKey("suumo", SUUMO)]: { source: "suumo", url: SUUMO, state: "gone", checkedAt: "2026-09-29T00:00:00.000Z", evidence: "x", method: "probe" },
+    };
+    const { value, visited } = deps({});
+    const listing = home({ url: reposted, source: "suumo", sourceListings: [{ source: "suumo", url: reposted }] });
+    const result = await checkProperty(listing, known, value);
+    expect(visited).toEqual([reposted]);
+    expect(result.ads.map((ad) => ad.verdict)).toEqual(["listed"]);
+    expect(result.records).toMatchObject([{ url: reposted, state: "listed" }]);
+  });
+
   it("never records a failed or blocked visit as gone", async () => {
     const { value } = deps({ [NIFTY]: new Error("Navigation timeout"), [SUUMO]: { ...livePage(SUUMO), title: "認証にご協力ください。" }, [ATHOME]: gonePage(ATHOME) });
     const result = await checkProperty(home(), {}, value);

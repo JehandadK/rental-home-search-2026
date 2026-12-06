@@ -15,16 +15,20 @@
  *      the estimate stays near the evidence shown for it.
  *
  * The result is an estimate, not an appraisal. Leaving each home out of its
- * own neighbours, it lands within 7% of the asking rent for half the
- * published homes and within 23% for nine in ten. So only a clear gap is
+ * own neighbours and its likely copies, it lands within 8% of the asking rent
+ * for half the published homes and within 24% for nine in ten (7,054 rows,
+ * December 2026; with copies left in it read 7% and 23%, partly because a
+ * copy agreed with itself). So only a clear gap is
  * called a deal, and never where a home has few neighbours to compare with.
  * A large gap can also mean a fact the ad left out (a fixed-term lease, a
  * shop let as a home, a typo), which is why the evidence is shown beside it.
  *
- * Pure and synchronous: about 200 ms for 7,000 listings, so callers run it
+ * Pure and synchronous: about half a second for 7,000 listings in Node,
+ * possible-duplicate matching included, so callers run it
  * after the first paint rather than before it.
  */
 import { listingKey } from "./listingKey";
+import { findPossibleDuplicates } from "./possibleDuplicates";
 import type { EnrichedListing } from "./types";
 
 /** A nearby similar home the estimate leaned on, shown as evidence. */
@@ -101,6 +105,8 @@ const COMPS_BLEND = 0.5;
 const KM_PER_DEGREE = 111.32;
 /** Grid cell for the neighbour search, in degrees of latitude (about 450 m). */
 const CELL_DEGREES = 0.004;
+/** A cell's side in kilometres, both ways (columns are scaled to the latitude). */
+const CELL_KM = CELL_DEGREES * KM_PER_DEGREE;
 /** How far the neighbour search widens, in cells (about 9 km). */
 const MAX_RINGS = 20;
 
@@ -123,14 +129,37 @@ const structureOf = (listing: EnrichedListing): "rc" | "steel" | "wood" | null =
 /**
  * Two listings that are one offer as far as pricing goes: the same spot, year
  * and floor area, at the same rent to within 3%. Portals round and reword, so
- * names and ids cannot settle it, and an unanswered possible duplicate is
- * still two listings here.
+ * names and ids cannot settle it. This catches twins at one geocode; copies
+ * geocoded apart (丁目 vs lot level) or measured apart (60 vs 62 ㎡) are caught
+ * as possible duplicates instead, see {@link copiesByKey}.
  */
 function isSameOffer(a: Usable, b: Usable, km: number): boolean {
   return km < 0.03 &&
     a.builtYear === b.builtYear &&
     Math.abs(a.sizeM2 - b.sizeM2) < 1 &&
     Math.abs(a.rent - b.rent) <= 0.03 * a.rent;
+}
+
+/**
+ * Each listing's likely copies, by listingKey: the pairs the possible-duplicate
+ * matcher would put to a person (same city, floor area within 2%, rent within
+ * 8%, build year within 2, some location evidence). Unanswered, they stay two
+ * homes everywhere else, but as evidence of what a home should ask, a likely
+ * copy only repeats its own asking rent. Dropping a real neighbour by mistake
+ * costs one comparable of 24; keeping a copy lets a deal confirm itself as fair.
+ */
+function copiesByKey(listings: readonly EnrichedListing[]): Map<string, Set<string>> {
+  const copies = new Map<string, Set<string>>();
+  const add = (a: string, b: string) => {
+    const set = copies.get(a);
+    if (set) set.add(b);
+    else copies.set(a, new Set([b]));
+  };
+  for (const { keys: [a, b] } of findPossibleDuplicates(listings)) {
+    add(a, b);
+    add(b, a);
+  }
+  return copies;
 }
 
 function median(values: number[]): number {
@@ -262,39 +291,41 @@ export function estimateMarketRents(
     else grid.set(id, [i]);
   });
   const ages = sample.map((listing) => year - listing.builtYear);
+  const keys = sample.map(listingKey);
+  const copies = copiesByKey(listings);
 
   sample.forEach((listing, i) => {
     const [row, column] = cellOf(listing);
-    const nearby: number[] = [];
-    // Widen ring by ring until there are enough homes; one more ring then
-    // makes sure none nearer was missed across a cell edge.
-    let enoughAt: number | null = null;
+    // "Near" means close on the map, in size and in age: 10 ㎡ or 20 years
+    // count like 200 m. The same flat next door is the best evidence there is.
+    const candidates: { j: number; km: number; similarity: number }[] = [];
+    // Widen ring by ring until the NEIGHBOURS most similar homes are known:
+    // a home in a cell not yet searched is at least `ring` cells away, and
+    // its similarity is at least its distance, so once that many candidates
+    // are more similar than that no unsearched home can displace them.
     for (let ring = 0; ring <= MAX_RINGS; ring++) {
       for (let r = row - ring; r <= row + ring; r++) {
         const edge = Math.abs(r - row) === ring;
         for (let c = column - ring; c <= column + ring; c += edge ? 1 : Math.max(1, 2 * ring)) {
           const cell = grid.get(cellId(r, c));
-          if (cell) for (const j of cell) if (j !== i) nearby.push(j);
+          if (!cell) continue;
+          for (const j of cell) {
+            if (j === i) continue;
+            const other = sample[j];
+            const km = Math.hypot((listing.lat - other.lat) * KM_PER_DEGREE, (listing.lon - other.lon) * lonKm);
+            // The same room on another portal, or its twin next door at the same
+            // rent, would only confirm the asking rent: three copies of a deal
+            // made it read as fair, with itself as the evidence.
+            if (isSameOffer(listing, other, km) || copies.get(keys[i])?.has(keys[j])) continue;
+            candidates.push({ j, km, similarity: km + 0.02 * Math.abs(other.sizeM2 - listing.sizeM2) + 0.01 * Math.abs(ages[j] - ages[i]) });
+          }
         }
       }
-      if (enoughAt != null && ring > enoughAt) break;
-      if (enoughAt == null && nearby.length >= NEIGHBOURS) enoughAt = ring;
+      if (candidates.length < NEIGHBOURS) continue;
+      candidates.sort((a, b) => a.similarity - b.similarity);
+      if (candidates[NEIGHBOURS - 1].similarity <= ring * CELL_KM) break;
     }
-
-    // "Near" means close on the map, in size and in age: 10 ㎡ or 20 years
-    // count like 200 m. The same flat next door is the best evidence there is.
-    const ranked = nearby
-      .flatMap((j) => {
-        const other = sample[j];
-        const km = Math.hypot((listing.lat - other.lat) * KM_PER_DEGREE, (listing.lon - other.lon) * lonKm);
-        // The same room on another portal, or its twin next door at the same
-        // rent, would only confirm the asking rent: three copies of a deal
-        // made it read as fair, with itself as the evidence.
-        if (isSameOffer(listing, other, km)) return [];
-        return [{ j, km, similarity: km + 0.02 * Math.abs(other.sizeM2 - listing.sizeM2) + 0.01 * Math.abs(ages[j] - ages[i]) }];
-      })
-      .sort((a, b) => a.similarity - b.similarity)
-      .slice(0, NEIGHBOURS);
+    const ranked = candidates.sort((a, b) => a.similarity - b.similarity).slice(0, NEIGHBOURS);
 
     // What the neighbours ask relative to the fit, the most similar counting
     // most, leaned on in proportion to how much similar evidence there is.
@@ -322,7 +353,7 @@ export function estimateMarketRents(
       .filter(({ j }) => Math.abs(sample[j].sizeM2 - listing.sizeM2) <= 0.3 * listing.sizeM2)
       .slice(0, 4)
       .map(({ j, km }): MarketComparable => ({
-        key: listingKey(sample[j]),
+        key: keys[j],
         name: sample[j].name,
         rent: sample[j].rent,
         sizeM2: sample[j].sizeM2,
@@ -331,7 +362,7 @@ export function estimateMarketRents(
         distanceM: Math.round(km * 1000),
       }));
 
-    estimates.set(listingKey(listing), {
+    estimates.set(keys[i], {
       expectedRent,
       deltaYen: listing.rent - expectedRent,
       deltaRatio: listing.rent / expectedRent - 1,
