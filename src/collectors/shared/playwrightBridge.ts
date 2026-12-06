@@ -9,8 +9,8 @@
  * verification passed once by hand in the headed window is reused. It is never
  * automated or bypassed here. PLAYWRIGHT_CDP_URL attaches to the shared browser
  * (sharedBrowser.ts) instead: the collector opens its own tabs in that one window
- * and profile, and closing it closes only those tabs. playwright-core is resolved from PLAYWRIGHT_CORE_PATH, then node resolution, then the global
- * `playwright-cli` install.
+ * and profile, and closing it closes only those tabs. playwright-core is resolved from PLAYWRIGHT_CORE_PATH, then node resolution, then a global
+ * `playwright-cli` or `playwright-core` install (macOS, Linux and Windows locations).
  */
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -40,15 +40,64 @@ interface PlaywrightCore {
   };
 }
 
-const GLOBAL_CORE = "/opt/homebrew/lib/node_modules/@playwright/cli/node_modules/playwright-core";
+/**
+ * Where a globally installed playwright-core may live: `@playwright/cli` brings its own copy.
+ * Homebrew (Apple silicon, Intel), the usual Linux prefixes, and npm's global directory on Windows.
+ */
+export function globalPlaywrightCores(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string[] {
+  const roots = platform === "win32"
+    ? [env.APPDATA ? join(env.APPDATA, "npm", "node_modules") : undefined]
+    : ["/opt/homebrew/lib/node_modules", "/usr/local/lib/node_modules", "/usr/lib/node_modules"];
+  return roots.filter((root): root is string => Boolean(root))
+    .flatMap((root) => [join(root, "@playwright", "cli", "node_modules", "playwright-core"), join(root, "playwright-core")]);
+}
 
 export function loadPlaywright(): PlaywrightCore {
   const load = createRequire(import.meta.url);
-  const candidates = [process.env.PLAYWRIGHT_CORE_PATH, "playwright-core", GLOBAL_CORE].filter((path): path is string => Boolean(path));
+  const candidates = [process.env.PLAYWRIGHT_CORE_PATH, "playwright-core", ...globalPlaywrightCores()].filter((path): path is string => Boolean(path));
   for (const path of candidates) {
     try { return load(path); } catch { /* try next */ }
   }
-  throw new Error("playwright-core not found. Set PLAYWRIGHT_CORE_PATH or install playwright-cli globally.");
+  throw new Error("playwright-core not found. Set PLAYWRIGHT_CORE_PATH, add playwright-core to the project, or install playwright-cli globally.");
+}
+
+/** The platform facts `cachedChromium` depends on; injected in tests. */
+export interface BrowserCacheHost {
+  platform: NodeJS.Platform;
+  home: string;
+  env: NodeJS.ProcessEnv;
+}
+
+/** Playwright's browser cache: `PLAYWRIGHT_BROWSERS_PATH`, else the per-platform default. */
+export function playwrightCacheDir(host: BrowserCacheHost): string | undefined {
+  const override = host.env.PLAYWRIGHT_BROWSERS_PATH;
+  // "0" means "inside node_modules", which is not a cache this fallback can search.
+  if (override) return override === "0" ? undefined : override;
+  if (host.platform === "darwin") return join(host.home, "Library", "Caches", "ms-playwright");
+  if (host.platform === "win32") return join(host.env.LOCALAPPDATA ?? join(host.home, "AppData", "Local"), "ms-playwright");
+  return join(host.env.XDG_CACHE_HOME ?? join(host.home, ".cache"), "ms-playwright");
+}
+
+/**
+ * Where a Chromium revision keeps its executable, relative to its cache directory. The folder
+ * names changed when Playwright moved to Chrome for Testing builds, so both generations are listed.
+ */
+function chromiumExecutables(platform: NodeJS.Platform, headless: boolean): string[][] {
+  if (platform === "darwin") {
+    return headless
+      ? [["chrome-headless-shell-mac-arm64", "chrome-headless-shell"], ["chrome-headless-shell-mac-x64", "chrome-headless-shell"], ["chrome-mac", "headless_shell"]]
+      : [["chrome-mac-arm64", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"],
+         ["chrome-mac-x64", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"],
+         ["chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium"]];
+  }
+  if (platform === "win32") {
+    return headless
+      ? [["chrome-headless-shell-win64", "chrome-headless-shell.exe"], ["chrome-win", "headless_shell.exe"]]
+      : [["chrome-win64", "chrome.exe"], ["chrome-win", "chrome.exe"]];
+  }
+  return headless
+    ? [["chrome-headless-shell-linux64", "chrome-headless-shell"], ["chrome-headless-shell-linux-arm64", "chrome-headless-shell"], ["chrome-linux", "headless_shell"]]
+    : [["chrome-linux64", "chrome"], ["chrome-linux-arm64", "chrome"], ["chrome-linux", "chrome"]];
 }
 
 /**
@@ -56,17 +105,14 @@ export function loadPlaywright(): PlaywrightCore {
  * than the one already cached. Use PLAYWRIGHT_EXECUTABLE_PATH, else the newest
  * cached Chromium, rather than downloading a browser.
  */
-export function cachedChromium(headless: boolean): string | undefined {
-  const root = join(homedir(), "Library", "Caches", "ms-playwright");
-  if (!existsSync(root)) return undefined;
+export function cachedChromium(headless: boolean, host: BrowserCacheHost = { platform: process.platform, home: homedir(), env: process.env }): string | undefined {
+  const root = playwrightCacheDir(host);
+  if (!root || !existsSync(root)) return undefined;
   const prefix = headless ? "chromium_headless_shell-" : "chromium-";
-  const dirs = readdirSync(root).filter((name) => name.startsWith(prefix)).sort((a, b) => Number(b.slice(prefix.length)) - Number(a.slice(prefix.length)));
+  const dirs = readdirSync(root).filter((name) => name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length)))
+    .sort((a, b) => Number(b.slice(prefix.length)) - Number(a.slice(prefix.length)));
   for (const dir of dirs) {
-    const candidates = headless
-      ? [join(root, dir, "chrome-headless-shell-mac-arm64", "chrome-headless-shell"), join(root, dir, "chrome-headless-shell-mac-x64", "chrome-headless-shell")]
-      : [join(root, dir, "chrome-mac-arm64", "Google Chrome for Testing.app", "Contents", "MacOS", "Google Chrome for Testing"),
-         join(root, dir, "chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium")];
-    const found = candidates.find(existsSync);
+    const found = chromiumExecutables(host.platform, headless).map((parts) => join(root, dir, ...parts)).find(existsSync);
     if (found) return found;
   }
   return undefined;
