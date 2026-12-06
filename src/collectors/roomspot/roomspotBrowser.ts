@@ -1,10 +1,17 @@
 /** Headed-browser public RoomSpot search collector. */
 import { createBridge } from "../shared/browserBridge";
 import { readDetailPageExpression, readLoadedDetailPage, type EvaluateResult } from "../shared/detailPage";
+import { admitPortalLoad } from "../shared/portalGate";
 import { EndOfResultsError, RESULT_PAGE_SIZE } from "../shared/resultPages";
 
 /** Returned in-page when RoomSpot answers a page past page 1 with no results. */
 const END_OF_RESULTS = "__roomspot_end_of_results__";
+
+/**
+ * The in-page request never got an answer (connection dropped or reset), as the browser words it.
+ * Not an HTTP status: RoomSpot answering 403/429/5xx is reported as "RoomSpot REST HTTP …" and never asked again.
+ */
+const NETWORK_FAILURE = /Failed to fetch|NetworkError|Load failed|network error|ERR_(NETWORK|CONNECTION|INTERNET|TIMED_OUT|NAME_NOT_RESOLVED)/i;
 
 interface BrowserTab { id: number; tabFence?: string; incarnation?: string }
 
@@ -14,11 +21,14 @@ export class RoomspotBrowser {
   /** HTTP status of the last navigation, when the driver reports it. */
   private lastStatus?: number;
   private readonly sessionId = `roomspot-scraper-${process.pid}`;
+  /** The search page the tab was opened on: the host a repeated in-page request counts against. */
+  private searchUrl?: string;
 
   // Navigate without waiting for the load event: RoomSpot's third-party trackers
   // (im-apps.net, clarity.ms) can hang it past the timeout although the results
   // page itself arrives. fetchPage already polls for window.localize.
   async connect(url: string): Promise<void> {
+    this.searchUrl = url;
     await this.bridge.connect();
     const result = await this.bridge.request<{ tab: BrowserTab; httpStatus?: number }>("new_tab", {
       url, active: false, wait: false, timeoutMs: 30_000, allowRedirects: true,
@@ -93,18 +103,26 @@ export class RoomspotBrowser {
       }
       return cards.map(c => c.outerHTML).join('').replace(/>\\s+</g, '><');
     })()`;
-    const response = await this.bridge.request<EvaluateResult>(
+    const evaluate = () => this.bridge.request<EvaluateResult>(
       "evaluate",
-      { tabId: this.tab.id, tabFence: this.tab.tabFence, incarnation: this.tab.incarnation,
+      { tabId: this.tab!.id, tabFence: this.tab!.tabFence, incarnation: this.tab!.incarnation,
         sessionId: this.sessionId, expression, awaitPromise: true },
       120_000,
     );
     // The bridge reports an in-page throw as exceptionDetails, with no value.
-    const exception = response.result?.exceptionDetails;
-    if (exception) {
-      const message = exception.exception?.description ?? exception.text ?? "page evaluation failed";
-      throw new Error(`RoomSpot capture stopped on page ${page}: ${message.split("\n")[0].slice(0, 300)}`);
+    const failure = (result: EvaluateResult) => {
+      const exception = result.result?.exceptionDetails;
+      return exception ? (exception.exception?.description ?? exception.text ?? "page evaluation failed").split("\n")[0].slice(0, 300) : undefined;
+    };
+    let response = await evaluate();
+    if (NETWORK_FAILURE.test(failure(response) ?? "")) {
+      // A dropped connection is asked once more, as one more paced load of the host: the portal
+      // gate refuses it if the host was paused meanwhile, and spaces it from the other collectors.
+      await admitPortalLoad(this.searchUrl);
+      response = await evaluate();
     }
+    const message = failure(response);
+    if (message) throw new Error(`RoomSpot capture stopped on page ${page}: ${message}`);
     const html = response.result?.result?.value;
     if (html === END_OF_RESULTS) throw new EndOfResultsError(`RoomSpot has no results page ${page}`);
     if (html == null) throw new Error("RoomSpot returned no response HTML");

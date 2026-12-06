@@ -8,6 +8,9 @@ vi.mock("../shared/browserBridge", () => ({
   createBridge: () => ({ connect: bridge.connect, request: bridge.request, close: bridge.close }),
 }));
 
+const gate = vi.hoisted(() => ({ admit: vi.fn() }));
+vi.mock("../shared/portalGate", async (original) => ({ ...(await original<typeof import("../shared/portalGate")>()), admitPortalLoad: gate.admit }));
+
 const SEARCH = "https://www.roomspot.net/rent/search/area/pref_13/city_122/?ftlsflg=1";
 const card = (id: number) => `<article class="data" data-x="1"><h2>テストハイツ${id}</h2><script>track()</script>` +
   `<table class="room_data"><tbody><tr><td><a href="/rent/${id}" onclick="x()">201</a></td></tr></tbody></table></article>`;
@@ -81,5 +84,43 @@ describe("RoomSpot result pages", () => {
   it("reports a missing evaluation value as no response HTML", async () => {
     bridge.request.mockImplementation(async (method: string) => method === "new_tab" ? { tab: { id: 3 } } : { result: {} });
     await expect((await browserAt()).fetchPage(2)).rejects.toThrow("RoomSpot returned no response HTML");
+  });
+
+  describe("an in-page request that gets no answer", () => {
+    const dropped = () => { throw new TypeError("Failed to fetch"); };
+
+    it("is made once more, as one more gated load of the host", async () => {
+      let requests = 0;
+      respond = () => (++requests === 1 ? dropped() : json({ html: card(1) }));
+      const html = await (await browserAt()).fetchPage(2);
+      expect(html).toContain("テストハイツ1");
+      expect(requests).toBe(2);
+      expect(gate.admit).toHaveBeenCalledExactlyOnceWith(SEARCH);
+    });
+
+    it("stops the capture when the second request gets no answer either", async () => {
+      let requests = 0;
+      respond = () => { requests++; return dropped(); };
+      await expect((await browserAt()).fetchPage(2)).rejects.toThrow(/RoomSpot capture stopped on page 2: .*Failed to fetch/);
+      expect(requests).toBe(2);
+    });
+
+    it("is not made again when the portal is paused", async () => {
+      let requests = 0;
+      respond = () => { requests++; return dropped(); };
+      gate.admit.mockRejectedValueOnce(new Error("www.roomspot.net is paused until 2026-12-04T12:00:00.000Z"));
+      await expect((await browserAt()).fetchPage(2)).rejects.toThrow("is paused until");
+      expect(requests).toBe(1);
+    });
+
+    it("never repeats a request RoomSpot answered, whatever the status", async () => {
+      for (const status of [403, 429, 500]) {
+        let requests = 0;
+        respond = () => { requests++; return json({ code: "x", message: "no" }, status); };
+        await expect((await browserAt()).fetchPage(1)).rejects.toThrow(`RoomSpot REST HTTP ${status}`);
+        expect(requests).toBe(1);
+      }
+      expect(gate.admit).not.toHaveBeenCalled();
+    });
   });
 });

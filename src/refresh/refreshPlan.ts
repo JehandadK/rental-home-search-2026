@@ -1,5 +1,7 @@
 import type { RefreshStageRecord } from "./refreshLedger";
 import { TARGET_CITY_LABELS } from "../collectors/shared/targetCities";
+import { looksLikeRefusal } from "../collectors/shared/portalGate";
+import { UR_HOST } from "../collectors/ur/urApi";
 
 /** One Nifty list stage per target city: "nifty-soka", "nifty-katsushika", … */
 export const niftyStageId = (cityLabel: string): string => `nifty-${cityLabel.toLowerCase()}`;
@@ -10,7 +12,8 @@ export const DEPENDENCIES: Record<string, readonly string[]> = {
   "suumo-parking": ["suumo"],
   "nifty-import": NIFTY_CITY_STAGES,
   "detail-enrich": ["suumo", "athome", "roomspot", "nifty-import"],
-  "data-build": ["suumo", "suumo-parking", "athome", "roomspot", "ur", "nifty-import", "detail-enrich"],
+  // Compaction rewrites the source files; the build after it keeps `data:status` from calling the build stale.
+  "data-build": ["suumo", "suumo-parking", "athome", "roomspot", "ur", "nifty-import", "detail-enrich", "journal-compact"],
   enrich: ["data-build"],
   // The web payload bakes in data/availability.json, so new checks republish it.
   "web-data": ["enrich", "availability"],
@@ -72,4 +75,31 @@ export function stageEnv(stageId: string, env: NodeJS.ProcessEnv): NodeJS.Proces
   if ((!attached && stageId === PERSISTENT_PROFILE_STAGE) || env.PLAYWRIGHT_USER_DATA_DIR == null) return env;
   const { PLAYWRIGHT_USER_DATA_DIR: _profile, ...rest } = env;
   return rest;
+}
+
+/** The portal host a collector stage loads its pages from, as the portal gate names it. */
+export function collectorHost(stageId: string): string | undefined {
+  if (stageId.startsWith("nifty-") && NIFTY_CITY_STAGES.includes(stageId)) return "myhome.nifty.com";
+  return ({ suumo: "suumo.jp", athome: "www.athome.co.jp", roomspot: "www.roomspot.net", ur: UR_HOST } as Record<string, string>)[stageId];
+}
+
+/**
+ * A failure that asking again cannot fix, or must not: the portal refused or is paused, a
+ * guard stopped a write, or the page no longer parses. The same pages would give the same result.
+ */
+const NOT_TRANSIENT = /is paused until|Refusing to overwrite|none parsed|not evidence of an empty market|capture identity mismatch|--full requires/i;
+
+/**
+ * Whether a failed collector stage is run once more after the parallel lane.
+ * Never for a host the portal gate has paused, and never after a refusal: a
+ * retry exists for a dropped connection or a closed tab, not to press a portal
+ * that said no.
+ */
+export function retryDecision(stageId: string, output: string, pausedHosts: ReadonlySet<string>): { retry: true } | { retry: false; reason: string } {
+  if (!PARALLEL_COLLECTOR_STAGES.has(stageId)) return { retry: false, reason: "not a portal collector" };
+  const host = collectorHost(stageId);
+  if (host && pausedHosts.has(host)) return { retry: false, reason: `${host} is paused` };
+  if (looksLikeRefusal(output)) return { retry: false, reason: "the portal refused" };
+  if (NOT_TRANSIENT.test(output)) return { retry: false, reason: "the failure would repeat" };
+  return { retry: true };
 }

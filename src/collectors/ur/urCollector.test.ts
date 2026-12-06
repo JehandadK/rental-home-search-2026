@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FormField } from "./urApi";
 import { UrApiError, type UrApi } from "./urBrowser";
-import { sweepUr } from "./urCollector";
+import { sweepUr, type UrSweepCheckpoint } from "./urCollector";
 import { ESTATES, MARKERS, ROOMS, ROOM_DETAIL, SOKA } from "./urFixtures.contract";
 
 const field = (params: readonly FormField[], name: string) => params.find((param) => param.name === name)?.value;
@@ -132,6 +132,102 @@ describe("UR sweep", () => {
         return original(endpoint, params);
       };
       await expect(sweepUr(api, { ...options(), cities: [{ ...UNLISTED, optional: true }] })).rejects.toThrow("HTTP 403");
+    });
+  });
+
+  describe("a call UR gives no answer to (status 0)", () => {
+    const dropping = (api: ReturnType<typeof fakeApi>, endpoint: string, failures: number, status = 0) => {
+      const original = api.call.bind(api);
+      let left = failures;
+      api.call = async (name, params) => {
+        if (name === endpoint && left-- > 0) { api.calls.push(`${name}!${status}`); throw new UrApiError(`UR API ${name} failed: HTTP ${status} error`, status); }
+        return original(name, params);
+      };
+      return api;
+    };
+
+    it("is asked once more, whichever call it is", async () => {
+      for (const endpoint of ["bukken/search/map_marker/", "bukken/result/bukken_result/", "bukken/detail/detail_bukken_room/", "bukken/detail/detail_room/"]) {
+        const api = dropping(fakeApi(), endpoint, 1);
+        const sweep = await sweepUr(api, options());
+        expect(sweep.rooms.map((room) => room.id)).toEqual(["ur-50_4090-000010701"]);
+        expect(api.calls.filter((call) => call.endsWith("!0"))).toEqual([`${endpoint}!0`]);
+        expect(sweep.calls).toBe(5);
+      }
+    });
+
+    it("fails the sweep when the second ask gets no answer either", async () => {
+      await expect(sweepUr(dropping(fakeApi(), "bukken/result/bukken_result/", 2), options())).rejects.toThrow("HTTP 0");
+    });
+
+    it("asks map_marker once more after a 500, and never after a refusal", async () => {
+      expect((await sweepUr(dropping(fakeApi(), "bukken/search/map_marker/", 1, 500), options())).estates).toHaveLength(2);
+      const refused = dropping(fakeApi(), "bukken/search/map_marker/", 1, 403);
+      await expect(sweepUr(refused, options())).rejects.toThrow("HTTP 403");
+      expect(refused.calls).toEqual(["bukken/search/map_marker/!403"]);
+    });
+  });
+
+  describe("a sweep that stops part-way", () => {
+    const KAWAGUCHI = { ...SOKA, label: "Kawaguchi", code: "11203" };
+    const cities = [SOKA, KAWAGUCHI];
+    /** Fails every estate list of one city; the other city answers from the fixtures. */
+    const failingCity = (api: ReturnType<typeof fakeApi>, skcs: string) => {
+      const original = api.call.bind(api);
+      api.call = async (endpoint, params) => {
+        if (endpoint === "bukken/result/bukken_result/" && field(params, "skcs") === skcs) throw new UrApiError("UR API failed: HTTP 502 error", 502);
+        return original(endpoint, params);
+      };
+      return api;
+    };
+
+    it("hands over what it read after each city, and resumes at the first city not read", async () => {
+      const saved: UrSweepCheckpoint[] = [];
+      const saveCheckpoint = async (checkpoint: UrSweepCheckpoint) => { saved.push(structuredClone(checkpoint)); };
+      await expect(sweepUr(failingCity(fakeApi(), "203"), { ...options(["ur-50_4090-000030101"]), cities, saveCheckpoint })).rejects.toThrow("HTTP 502");
+      // After the markers and after Soka; nothing for the city that failed.
+      expect(saved.map((checkpoint) => checkpoint.cities.map((city) => city.code))).toEqual([[], ["11221"]]);
+      expect(saved[1].calls).toBe(4);
+
+      const api = fakeApi();
+      const sweep = await sweepUr(api, { ...options(["ur-50_4090-000030101"]), cities, resume: saved[1], saveCheckpoint,
+        now: () => "2026-10-09T05:20:00.000Z" });
+      // Neither the markers nor Soka are asked for again; the held room is asked about once the sweep is whole.
+      expect(api.calls).toEqual(["bukken/result/bukken_result/", "bukken/detail/detail_bukken_room/", "bukken/detail/detail_room/#000010701", "bukken/detail/detail_room/#000030101"]);
+      expect(sweep.capturedAt).toBe("2026-10-09T05:00:00.000Z");
+      expect(sweep.rooms.map((room) => room.id)).toEqual(["ur-50_4090-000010701", "ur-50_4090-000010701"]);
+      expect(sweep.gone.map((room) => room.id)).toEqual(["ur-50_4090-000030101"]);
+      expect(sweep.calls).toBe(8);
+      expect(saved.at(-1)!.asked?.gone.map((room) => room.id)).toEqual(["ur-50_4090-000030101"]);
+
+      // A sweep that was complete (its writes failed afterwards) asks UR nothing at all.
+      const again = fakeApi();
+      const replayed = await sweepUr(again, { ...options(["ur-50_4090-000030101"]), cities, resume: saved.at(-1) });
+      expect(again.calls).toEqual([]);
+      expect(replayed).toEqual(sweep);
+    });
+
+    it("ignores a checkpoint of other cities or another box", async () => {
+      const saved: UrSweepCheckpoint[] = [];
+      await sweepUr(fakeApi(), { ...options(), saveCheckpoint: async (checkpoint) => { saved.push(structuredClone(checkpoint)); } });
+      const api = fakeApi();
+      await sweepUr(api, { ...options(), cities, resume: saved.at(-1) });
+      expect(api.calls[0]).toBe("bukken/search/map_marker/");
+    });
+
+    it("remembers an optional city UR failed for as skipped", async () => {
+      const saved: UrSweepCheckpoint[] = [];
+      const failing = fakeApi();
+      const original = failing.call.bind(failing);
+      failing.call = async (endpoint, params) => {
+        if (endpoint === "bukken/result/bukken_result/" && field(params, "skcs") === "203") throw new UrApiError("UR API failed: HTTP 500 error", 500);
+        return original(endpoint, params);
+      };
+      await sweepUr(failing, { ...options(), cities: [{ ...KAWAGUCHI, optional: true }, SOKA], saveCheckpoint: async (checkpoint) => { saved.push(structuredClone(checkpoint)); } });
+      const api = fakeApi();
+      const sweep = await sweepUr(api, { ...options(), cities: [{ ...KAWAGUCHI, optional: true }, SOKA], resume: saved.at(-1) });
+      expect(sweep.skippedCities).toEqual(["11203"]);
+      expect(api.calls).toEqual([]);
     });
   });
 });

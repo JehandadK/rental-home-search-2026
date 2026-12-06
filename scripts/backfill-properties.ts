@@ -10,18 +10,17 @@
  *     other branches and stashes are not replayed;
  *   - backup directories (`data/.backups` by default; from a worktree, pass the
  *     main checkout's `--backups <repo>/data/.backups`): the copies taken
- *     before each overwrite, named `<file>-<timestamp>-….json`.
+ *     before a file was replaced, named `<file>-<timestamp>-….json` (one per commit,
+ *     as written until 2026-12) or `….json.gz` (one per run, as written since).
  * Historical builds' grouping never merges documents; only today's build does.
  * The sync is additive and idempotent, so re-running only adds what is new.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
 import type { PropertyEvidence } from "../src/data-layer/properties/contracts";
 import { describePropertySync, syncPropertyDocuments } from "../src/data-layer/properties/service";
 import type { RawListing } from "../src/domain/types";
 import { parseAvailabilityFile } from "../src/storage/json/availabilityStore";
+import { backupEvidenceSnapshots } from "../src/storage/json/backupEvidence";
 import { BACKUP_DIR, type BuildManifest, type SourceFile } from "../src/storage/json/dataStore";
 import { JsonPropertyDocumentStore } from "../src/storage/json/propertyDocumentStore";
 import { availabilityEvidence, readCurrentEvidence, sourceFileEvidence } from "../src/storage/json/propertyEvidence";
@@ -67,33 +66,9 @@ function gitSnapshots(): Snapshot[] {
   });
 }
 
-/** `athome-2026-09-28T23-22-05-367Z-17826-<uuid>.json` → athome, 2026-09-28T23:22:05.367Z */
-const BACKUP_NAME = /^(.+?)-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z-/;
-
 async function backupSnapshots(dir: string): Promise<Snapshot[]> {
-  if (!existsSync(dir) || !(await readdir(dir)).some((file) => BACKUP_NAME.test(file))) {
-    console.warn(`! No backups in ${dir}; from a worktree, pass --backups <main checkout>/data/.backups`);
-    return [];
-  }
-  const snapshots: Snapshot[] = [];
-  for (const name of (await readdir(dir)).filter((file) => file.endsWith(".json")).sort()) {
-    const match = BACKUP_NAME.exec(name);
-    if (!match) continue;
-    const [, file, day, h, m, s, ms] = match;
-    const at = `${day}T${h}:${m}:${s}.${ms}Z`;
-    const read = async () => JSON.parse(await readFile(join(dir, name), "utf8")) as unknown;
-    snapshots.push({
-      at,
-      label: `backup:${name}`,
-      load: async () => {
-        const content = await read();
-        if (file === "listings_raw") return { canonical: { builtAt: at, rows: content as RawListing[], groupingAuthoritative: false } };
-        if (file === "availability") return { availability: availabilityEvidence(parseAvailabilityFile(JSON.stringify(content))) };
-        const source = content as SourceFile;
-        return source?.listings ? { sources: [sourceFileEvidence(source)] } : {};
-      },
-    });
-  }
+  const snapshots = await backupEvidenceSnapshots(dir);
+  if (!snapshots.length) console.warn(`! No backups in ${dir}; from a worktree, pass --backups <main checkout>/data/.backups`);
   return snapshots;
 }
 

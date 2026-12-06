@@ -1,4 +1,8 @@
-/** Address-keyed, checkpointed geocoding; no repeated requests for shared addresses. */
+/**
+ * Address-keyed, checkpointed geocoding; no repeated requests for shared addresses.
+ * Exit 0: every address answered. Exit 2: listings.json written, but the geocoder failed twice
+ * for some addresses (they stay ungeocoded until the next run). Exit 1: nothing reliable was written.
+ */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { enrichListing } from "../src/domain/enrichListing";
@@ -7,7 +11,8 @@ import { JsonReferenceDataRepository } from "../src/storage/json/jsonReferenceDa
 import { geocodeAddress } from "../src/integrations/geocode";
 import { DATA_DIR, REFERENCE_CATALOG_DIR, atomicWriteJson } from "../src/storage/json/dataStore";
 import { withFileLock } from "../src/node/jsonFile";
-import { addressKey, cachedGeocode, seedGeocodes, type GeocodeCache } from "../src/collectors/enrichment/geocodeCache";
+import { cachedGeocode, seedGeocodes, type GeocodeCache } from "../src/collectors/enrichment/geocodeCache";
+import { geocodeAddresses } from "../src/collectors/enrichment/geocodeAddresses";
 import type { EnrichedListing, RawListing } from "../src/domain/types";
 
 const OUT = join(DATA_DIR, "listings.json");
@@ -23,31 +28,26 @@ async function main(): Promise<void> {
   const cache: GeocodeCache = process.argv.includes("--regeocode") ? {} : seedGeocodes(
     await optional<EnrichedListing[]>(OUT, []), await optional<GeocodeCache>(CACHE, {}),
   );
-  const enriched: EnrichedListing[] = [];
-  let reused = 0, queriedAddresses = 0, failed = 0;
-  const errors = new Set<string>();
-  for (const listing of raw) {
-    let entry = cachedGeocode(cache, listing.address);
-    if (entry) reused++;
-    else if (!errors.has(addressKey(listing.address))) {
-      try {
-        queriedAddresses++;
-        // HTTP failures are not negative address matches and are never cached.
-        const value = await geocodeAddress(listing.address);
-        entry = { value, checkedAt: new Date().toISOString() };
-        cache[addressKey(listing.address)] = entry;
-        await atomicWriteJson(CACHE, cache);
-      } catch {
-        failed++; errors.add(addressKey(listing.address));
-      }
-      await new Promise((resolve) => setTimeout(resolve, 300));
-    }
-    enriched.push(entry?.value ? enrichListing(listing, entry.value, entry.value.matched, catalog) : { ...listing, geocoded: false });
-  }
+  // HTTP failures are not negative address matches: never cached, asked once more, then left for the next run.
+  const report = await geocodeAddresses(raw.map((listing) => listing.address), cache, {
+    geocode: geocodeAddress, save: (current) => atomicWriteJson(CACHE, current),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  });
+  const enriched: EnrichedListing[] = raw.map((listing) => {
+    const entry = cachedGeocode(cache, listing.address);
+    return entry?.value ? enrichListing(listing, entry.value, entry.value.matched, catalog) : { ...listing, geocoded: false };
+  });
   await atomicWriteJson(CACHE, cache);
   await atomicWriteJson(OUT, enriched);
-  console.log(`Enriched ${raw.length}: ${reused} address-cache hits; ${queriedAddresses} addresses queried; ${failed} transient failures; ${enriched.filter((l) => !l.geocoded).length} unresolved.`);
-  if (failed) process.exitCode = 2;
+  const unresolved = enriched.filter((l) => !l.geocoded).length;
+  console.log(`Enriched ${raw.length}: ${report.queried} addresses queried (${report.recovered} answered on a second request); ${report.failed.length} geocoder failures; ${unresolved} unresolved.`);
+  for (const address of report.failed.slice(0, 10)) console.log(`  not geocoded (geocoder error): ${address}`);
+  // listings.json is written either way. Exit 2 = complete except for geocoder errors: the refresh
+  // publishes the web payload and reports the run partial, so a resume asks for them again.
+  if (report.failed.length) {
+    console.log(`Stage summary: ${raw.length} enriched; ${report.failed.length} address(es) not geocoded after two requests`);
+    process.exitCode = 2;
+  }
 }
 
 // Protect the cache's long-running read/modify/write cycle from a second

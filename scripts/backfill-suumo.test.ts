@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readBackupText } from "../src/storage/json/backups";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -103,7 +104,7 @@ describe("audited SUUMO source correction", () => {
     expect(journal.operations[0].rows[0].changes[1]).not.toHaveProperty("before");
     const backups = await readdir(store.backupDir);
     expect(backups).toHaveLength(1);
-    expect(await readFile(join(store.backupDir, backups[0]), "utf8")).toBe(beforeBytes);
+    expect(await readBackupText(join(store.backupDir, backups[0]))).toBe(beforeBytes);
     expect(await readFile(store.sourcePath("yahoo"), "utf8")).toBe(otherBytes);
     expect(await readFile(userPath, "utf8")).toBe(userBytes); expect(await readFile(canonicalPath, "utf8")).toBe(canonicalBytes);
   });

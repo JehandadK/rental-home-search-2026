@@ -21,6 +21,8 @@ export interface RefreshAttempt {
   detail?: string;
   /** The stage's own one-line result (its `Stage summary:` line). */
   summary?: string;
+  /** The attempt's full output, relative to the repository (src/refresh/stageLogs.ts). */
+  log?: string;
 }
 
 export interface RefreshStageRecord {
@@ -34,6 +36,8 @@ export interface RefreshStageRecord {
   discovered?: number;
   detail?: string;
   summary?: string;
+  /** The latest attempt's full output. */
+  log?: string;
   attempts: RefreshAttempt[];
 }
 

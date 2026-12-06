@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readBackupText } from "../../storage/json/backups";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -111,7 +112,7 @@ describe("Nifty list-page ingestion", () => {
       retirements: [expect.objectContaining({ sourceListingId: duplicate.id })] });
     const backups = await readdir(store.backupDir);
     expect(backups).toHaveLength(1);
-    expect(await readFile(join(store.backupDir, backups[0]), "utf8")).toBe(originalBytes);
+    expect(await readBackupText(join(store.backupDir, backups[0]))).toBe(originalBytes);
     expect(await readFile(store.sourcePath("yahoo"), "utf8")).toBe(otherBytes);
     expect(await readFile(userPath, "utf8")).toBe(userBytes);
     expect(await readFile(canonicalPath, "utf8")).toBe(canonicalBytes);
@@ -147,6 +148,16 @@ describe("Nifty list-page ingestion", () => {
     expect(reconcile).not.toHaveBeenCalled();
     expect(await readFile(store.sourcePath("nifty"), "utf8")).toBe(checkpoint);
     await expect(readdir(store.backupDir)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("fails, and leaves the source unchanged, when the layout column has moved and every room parses to nothing", async () => {
+    await ingestNiftyListPage(service, capture);
+    const previous = await readFile(store.sourcePath("nifty"), "utf8");
+    // A column inserted before the layout: the parser's fourth cell is now the floor.
+    const moved = html.replace("<td></td><td></td><td>2階</td>", "<td></td><td></td><td>新着</td><td>2階</td>");
+    await expect(ingestNiftyListPage(service, { ...capture, page: 2, capturedAt: "2026-09-25T00:01:00.000Z", html: moved }))
+      .rejects.toThrow("1 of 1 nifty room rows show a 2+ room layout but none parsed");
+    expect(await readFile(store.sourcePath("nifty"), "utf8")).toBe(previous);
   });
 
   it("never treats a page without family layouts as a complete snapshot or all-known page", async () => {
