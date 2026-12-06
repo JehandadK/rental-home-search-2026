@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { link, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 
 export interface FileLockMetadata {
@@ -14,16 +14,52 @@ export class FileLockTimeoutError extends Error {
       ? ` Lock owner PID ${owner.pid}, acquired ${owner.acquiredAt ?? "at an unknown time"}.`
       : " Lock metadata is missing or unreadable.";
     super(
-      `Timed out waiting for ${lockPath}.${detail} Verify that no writer is active before manually removing a stale lock.`,
+      `Timed out waiting for ${lockPath}.${detail} A lock whose owner has exited is cleared automatically; this one's owner is still running, or the lock does not name it. Verify that no writer is active before removing it by hand.`,
     );
     this.name = "FileLockTimeoutError";
   }
 }
 
+/** Whether a process with this PID exists. A PID we may not signal (EPERM) exists. */
+export function processIsAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
+
+/**
+ * Remove the lock at `lockPath` if the process that wrote it has exited (a
+ * collector killed mid-write). Returns whether a lock was removed.
+ *
+ * Only a lock that names a PID which no longer exists is touched: one still
+ * being written (no metadata yet), one without a PID, and one whose PID is in
+ * use are left alone, so a live writer is never interrupted. The lock is moved
+ * aside before it is deleted and the moved file checked, because another waiter
+ * may have cleared the same stale lock and taken a new one in between; a live
+ * lock caught that way is put back.
+ */
+async function clearDeadOwnersLock(lockPath: string): Promise<boolean> {
+  const seen = await readLockMetadata(lockPath);
+  if (!seen?.token || !Number.isInteger(seen.pid) || processIsAlive(seen.pid!)) return false;
+  const aside = `${lockPath}.${process.pid}.${randomUUID()}.stale`;
+  try { await rename(lockPath, aside); } catch { return false; }
+  const moved = await readLockMetadata(aside);
+  if (moved?.token !== seen.token) {
+    await link(aside, lockPath).catch(() => undefined);
+    await unlink(aside).catch(() => undefined);
+    return false;
+  }
+  await unlink(aside).catch(() => undefined);
+  return true;
+}
+
 /**
  * Serialize operations on one local filesystem path using exclusive lock-file
- * creation. Locks are deliberately not auto-broken: stale-lock recovery must
- * be an operator decision after confirming the owner is no longer running.
+ * creation. A lock is broken only when its owner's PID no longer exists; while
+ * the owner runs, waiters time out and the decision stays with the operator.
  */
 export async function withFileLock<T>(
   targetPath: string,
@@ -48,6 +84,7 @@ export async function withFileLock<T>(
       handle = await open(lockPath, "wx", 0o600);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (await clearDeadOwnersLock(lockPath)) continue;
       if (Date.now() - startedAt >= timeoutMs) {
         throw new FileLockTimeoutError(lockPath, await readLockMetadata(lockPath));
       }
