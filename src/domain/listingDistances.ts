@@ -7,6 +7,7 @@
  * speed and detour factor, whatever travel mode the scoring is set to.
  */
 import { estimateWalkMinutes, haversineM } from "./geo";
+import { isSameStation } from "./japaneseText";
 import type { CatalogPlace } from "./places";
 import type { EnrichedListing, Proximity } from "./types";
 
@@ -70,7 +71,7 @@ export function listingDistances(listing: EnrichedListing, options: DistanceOpti
 
 /** True unless the ad names a different station than the one measured (as the scoring decides). */
 function advertisesStation(listing: EnrichedListing, measured: string): boolean {
-  return listing.advertisedStation == null || listing.advertisedStation.replace(/駅$/, "") === measured;
+  return listing.advertisedStation == null || isSameStation(listing.advertisedStation, measured);
 }
 
 /** "0.4 km", "2.3 km". */

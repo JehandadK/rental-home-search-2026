@@ -7,6 +7,7 @@ import { FEATURE_PARAMETERS, travelSpeed, type ScoringConfig } from "./scoringCo
 import type { EnrichedListing, Proximity, ScoringCriterionKey } from "./types";
 import { featureState } from "./listingAttributes";
 import { estimateWalkMinutes, round1 } from "./geo";
+import { isSameStation } from "./japaneseText";
 import { computeMoveInCosts, monthlyExtrasYen, scoredMonthlyCost, sunkCostInMonths } from "./moveInCost";
 
 /** One parameter's contribution to the total. */
@@ -71,26 +72,34 @@ function travelMinutesOf(prox: Proximity | undefined, config: ScoringConfig): nu
 export const japanYear = (now: Date): number => new Date(now.getTime() + 9 * 3_600_000).getUTCFullYear();
 
 /**
+ * 徒歩N分 in a Japanese ad is the route length at 80 m a minute, rounded up
+ * (不動産の表示に関する公正競争規約), whoever walks it.
+ */
+export const ADVERTISED_WALK_M_PER_MIN = 80;
+
+/**
  * The station time prefers the agent-listed 徒歩分 (a real measured route)
  * over the coordinate estimate — but only when the advertised station is the
  * one being measured. If the dashboard has narrowed the station set to a
  * different station, the advertised figure describes the wrong walk and the
- * coordinate estimate is the honest answer.
+ * coordinate estimate is the honest answer. With no station chosen at all
+ * the criterion is off, and the advertised figure is not scored either.
  */
 function effectiveStationMinutes(listing: EnrichedListing, config: ScoringConfig): number | null {
+  if (listing.stationCleared) return null;
   // Only distrust the advertised figure when we can *prove* it describes a
   // different station than the one now being measured. If the ad's station
   // is unknown, the measured route is still the best evidence we have.
   const advertisedMismatch =
     listing.advertisedStation != null &&
     listing.station?.name != null &&
-    listing.advertisedStation.replace(/駅$/, "") !== listing.station.name;
+    !isSameStation(listing.advertisedStation, listing.station.name);
 
   if (listing.stationWalkMin != null && !advertisedMismatch) {
-    // The advertised 徒歩分 is a walking figure; rescale it when cycling so
-    // every parameter is expressed in the same travel mode.
-    const ratio = config.walkSpeedMPerMin / travelSpeed(config);
-    return round1(listing.stationWalkMin * ratio);
+    // The advertised 徒歩分 is a route length at 80 m a minute. Turn it back
+    // into the household's own minutes, on foot or by bicycle, so it is
+    // expressed at the same speed as every estimated distance.
+    return round1((listing.stationWalkMin * ADVERTISED_WALK_M_PER_MIN) / travelSpeed(config));
   }
   return travelMinutesOf(listing.station, config);
 }

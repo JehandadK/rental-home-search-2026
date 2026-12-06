@@ -165,3 +165,19 @@ describe("place catalog", () => {
     expect(ids.size).toBe(PLACE_CATALOG.places.length);
   });
 });
+
+describe("an empty station choice", () => {
+  it("marks the listing so the advertised 徒歩分 is not scored either", () => {
+    const index = new ProximityIndex([SOKA], PLACE_CATALOG);
+    const cleared = applySelection(SOKA, 0, index, { byParameter: { ...DEFAULT_SELECTION.byParameter, station: [] } });
+    expect(cleared.station).toBeUndefined();
+    expect(cleared.stationCleared).toBe(true);
+    // Choosing again lifts the mark, even from an already cleared copy.
+    expect(applySelection(cleared, 0, index, DEFAULT_SELECTION).stationCleared).toBeUndefined();
+  });
+
+  it("is described as not scored, not as the nearest of all", () => {
+    const none = { byParameter: { ...DEFAULT_SELECTION.byParameter, station: [] } };
+    expect(describeSelection(none, "station", PLACE_CATALOG)).toBe("none chosen · not scored");
+  });
+});

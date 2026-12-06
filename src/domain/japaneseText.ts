@@ -22,3 +22,26 @@ export function parseFloors(text: string | undefined | null): {
     totalFloors: total ? parseInt(total[1], 10) : null,
   };
 }
+
+/**
+ * A station name reduced to what identifies the station, so an ad's spelling
+ * meets the catalogue's: "獨協大学前（草加松原）駅", "獨協大学前駅" and the
+ * catalogue's "獨協大学前〈草加松原〉" are one station, as are "鶴ケ島" and
+ * "鶴ヶ島", and "武蔵野線東川口駅" is 東川口. Drops a leading line name, any
+ * bracketed alias or qualifier, and the 駅 suffix; folds ヶ to ケ.
+ */
+export function stationKey(name: string): string {
+  return name
+    .normalize("NFKC")
+    .replace(/[(〈《【\[][^)〉》】\]]*[)〉》】\]]/g, "")
+    .replace(/\s+/g, "")
+    .replace(/^.*(?:線|ライン)(?=.)/, "")
+    .replace(/駅$/, "")
+    .replace(/[ヶヵ]/g, "ケ");
+}
+
+/** True when two spellings name one station; an empty name matches nothing. */
+export function isSameStation(a: string, b: string): boolean {
+  const key = stationKey(a);
+  return key !== "" && key === stationKey(b);
+}

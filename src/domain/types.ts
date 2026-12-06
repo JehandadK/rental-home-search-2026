@@ -274,6 +274,11 @@ export interface EnrichedListing extends RawListing {
   /** Nearest listed shop (Super19…). */
   shop?: Proximity;
   station?: Proximity;
+  /**
+   * The place choice left no station to measure to (`places.station = []`):
+   * the station criterion is switched off, so the ad's 徒歩分 is not scored.
+   */
+  stationCleared?: boolean;
   busStop?: Proximity;
   school?: Proximity;
   /** Nearest 幼稚園/認定こども園 (daycare excluded). */

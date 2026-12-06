@@ -4,7 +4,8 @@
  * `null` means "use every place in the category" (the default, equivalent to
  * the old baked-in nearest-anything behaviour). A set of ids narrows it: only
  * the stations you would actually use, only the schools your children could
- * attend, only 幼稚園 rather than every daycare, and so on.
+ * attend, only 幼稚園 rather than every daycare, and so on. An empty set
+ * measures to nothing, which switches the criterion off.
  */
 import type { EnrichedListing } from "./types";
 import { isKindergarten, PARAMETER_SOURCES, type DistanceParameterKey, type PlaceCatalog } from "./places";
@@ -71,6 +72,10 @@ export function applySelection(
     const accept = key === "kindergarten" && allowedSets[key] == null ? isKindergarten : undefined;
     assign(next, key, index.nearestIn(listingIndex, PARAMETER_SOURCES[key].category, allowedSets[key], accept));
   }
+  // The station is the one criterion with a second source, the ad's 徒歩分.
+  // Say when the choice is empty, so the scorer skips it like the others.
+  if (allowedSets.station?.size === 0) next.stationCleared = true;
+  else delete next.stationCleared;
 
   // Childcare has a second view: "any facility including 保育園". When the
   // user has hand-picked facilities, both views honour that pick.
@@ -123,7 +128,8 @@ export function describeSelection(
   catalog: PlaceCatalog,
 ): string {
   const ids = selection.byParameter[key];
-  if (ids == null || ids.length === 0) return "nearest of all";
+  if (ids == null) return "nearest of all";
+  if (ids.length === 0) return "none chosen · not scored";
   if (ids.length === 1) return `only ${catalog.byId.get(ids[0])?.name ?? "1 place"}`;
   return `nearest of ${ids.length} chosen`;
 }

@@ -345,6 +345,38 @@ describe("the rent criterion scores the displayed monthly total", () => {
   });
 });
 
+describe("the station criterion", () => {
+  const station = (listing: EnrichedListing, config: ScoringConfig = DEFAULT_CONFIG) =>
+    scoreListing(listing, config).parts.find((p) => p.key === "station")!;
+
+  it("is skipped when no station is chosen, advertised 徒歩分 or not", () => {
+    const cleared = makeListing({ advertisedStation: "草加駅", stationWalkMin: 3, stationCleared: true });
+    expect(station(cleared).value).toBeNull();
+    expect(station(cleared).score).toBeNull();
+    expect(station(makeListing({ advertisedStation: "草加駅", stationWalkMin: 3 })).value).toBe(3);
+  });
+
+  it("keeps the advertised 徒歩分 across spellings of one station", () => {
+    const measured = prox("獨協大学前〈草加松原〉", 18);
+    for (const advertisedStation of ["獨協大学前駅", "獨協大学前（草加松原）駅", "獨協大学前"]) {
+      expect(station(makeListing({ advertisedStation, stationWalkMin: 4, station: measured })).value).toBe(4);
+    }
+    expect(station(makeListing({ advertisedStation: "鶴ケ島", stationWalkMin: 5, station: prox("鶴ヶ島", 18) })).value).toBe(5);
+    expect(station(makeListing({ advertisedStation: "武蔵野線東川口駅", stationWalkMin: 6, station: prox("東川口", 18) })).value).toBe(6);
+    expect(station(makeListing({ advertisedStation: "草加駅", stationWalkMin: 4, station: measured })).value).toBeCloseTo(18, 4);
+  });
+
+  it("reads the advertised 徒歩分 as a route at 80 m a minute, whatever the walking speed", () => {
+    // 徒歩8分 is 640 m of route: 10 minutes for someone walking 64 m a minute.
+    const listing = makeListing({ stationWalkMin: 8 });
+    expect(station(listing, { ...DEFAULT_CONFIG, walkSpeedMPerMin: 64 }).value).toBe(10);
+    expect(station(listing, { ...DEFAULT_CONFIG, walkSpeedMPerMin: 80 }).value).toBe(8);
+    // By bicycle the walking speed plays no part.
+    const cycling = { ...DEFAULT_CONFIG, travelMode: "bicycle" as const, bicycleSpeedMPerMin: 320 };
+    expect(station(listing, { ...cycling, walkSpeedMPerMin: 64 }).value).toBe(2);
+  });
+});
+
 describe("degenerate anchors and the clock", () => {
   it("makes a step, not NaN, when the two anchors coincide", () => {
     expect(lowerIsBetter(50_000, 50_000, 50_000)).toBe(100);

@@ -79,3 +79,15 @@ describe("formatKm", () => {
     expect(formatKm(2345)).toBe("2.3 km");
   });
 });
+
+describe("the advertised station under another spelling", () => {
+  it("still shows the ad's 徒歩分 for the measured station", () => {
+    const rows = listingDistances(listing({
+      advertisedStation: "獨協大学前駅", stationWalkMin: 4,
+      station: { name: "獨協大学前〈草加松原〉", distM: 900, walkMin: 14.6 },
+    }), options);
+    const station = rows.find((row) => row.key === "station")!;
+    expect(station.walkMin).toBe(4);
+    expect(station.advertised).toBe(true);
+  });
+});
