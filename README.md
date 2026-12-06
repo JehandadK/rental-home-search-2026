@@ -135,6 +135,13 @@ pass anything else:
 | `themes/default.css` | The theme: the interface and map colours, the page font, the radius | the look changes |
 | `data/` | `listings.json`, `reference.json` and `ur-rooms.json` | data is committed |
 
+The check also holds each part to a size budget (`SIZE_BUDGETS` in
+`scripts/check-release.ts`: 1 MB of JavaScript, 30 MB of listings, and so on,
+uncompressed), so a field published by mistake or a dependency bundled whole fails
+the build instead of reaching a phone; and it refuses a `listings.json` built beside
+another reference catalog than the `reference.json` shipped with it, when the
+listings say which they were built beside.
+
 Upload `dist/` as-is to any static host. Every URL is relative, so it works
 from a domain root or a sub-path (`https://example.com/rentals/`) with no
 rebuild. Serve a sub-path with its trailing slash (or redirect to it): from

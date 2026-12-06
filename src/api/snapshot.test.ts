@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { EnrichedListing } from "../domain/types";
 import { packListings } from "../domain/webPayload";
-import { isDataUrl, LISTINGS_FILE, publishedSnapshotSource, REFERENCE_FILE, remoteFiles, type PublishedSnapshotSource } from "./snapshot";
+import { isDataUrl, LISTINGS_FILE, pairMismatch, publishedSnapshotSource, REFERENCE_FILE, remoteFiles, type PublishedSnapshotSource } from "./snapshot";
 
 const listing = (id: string, rent: number): EnrichedListing => ({
   id, name: id, address: "埼玉県草加市", city: "Soka", rent, layout: "2LDK", sizeM2: 50, builtYear: 2010,
@@ -90,6 +90,56 @@ describe("publishedSnapshotSource", () => {
     source = publishedSnapshotSource({ from: dir, checkEveryMs: 0 });
     await source.ready;
     expect(source.status().error).toContain("not a reference snapshot");
+  });
+});
+
+describe("a listings file and a reference file from different builds", () => {
+  const writePair = async (builtBeside: string | undefined, revision: string, listings = [listing("a", 90_000)]) => {
+    await writeFile(join(dir, LISTINGS_FILE), JSON.stringify({ ...packListings(listings), ...(builtBeside ? { referenceRevision: builtBeside } : {}) }));
+    await writeFile(join(dir, REFERENCE_FILE), JSON.stringify(reference(revision)));
+  };
+
+  it("loads a pair whose listings name the reference revision beside them", async () => {
+    await writePair("rev-aaaaaaaaaaaa", "rev-aaaaaaaaaaaa");
+    source = publishedSnapshotSource({ from: dir, checkEveryMs: 0 });
+    await source.ready;
+    expect(source.status()).toMatchObject({ state: "ready", error: null });
+  });
+
+  it("refuses a pair whose listings were built beside another reference revision", async () => {
+    await writePair("rev-aaaaaaaaaaaa", "rev-bbbbbbbbbbbb");
+    source = publishedSnapshotSource({ from: dir, checkEveryMs: 0 });
+    await source.ready;
+    expect(source.current()).toBeNull();
+    expect(source.status()).toMatchObject({ state: "failed", error: expect.stringContaining("different builds") });
+  });
+
+  it("keeps serving the last pair while a new build is half written, and takes it once both files are there", async () => {
+    await writePair("rev-aaaaaaaaaaaa", "rev-aaaaaaaaaaaa");
+    source = publishedSnapshotSource({ from: dir, checkEveryMs: 0 });
+    await source.ready;
+    const first = source.current()!;
+    await touch();
+    // The build has written the new listings but not yet the reference they belong to.
+    await writeFile(join(dir, LISTINGS_FILE), JSON.stringify({ ...packListings([listing("a", 90_000), listing("b", 80_000)]), referenceRevision: "rev-bbbbbbbbbbbb" }));
+    await source.reload();
+    expect(source.current()).toBe(first);
+    expect(source.status()).toMatchObject({ state: "ready", error: expect.stringContaining("different builds") });
+    await touch();
+    await writeFile(join(dir, REFERENCE_FILE), JSON.stringify(reference("rev-bbbbbbbbbbbb")));
+    await source.reload();
+    expect(source.current()!.context.listings.map((l) => l.id)).toEqual(["a", "b"]);
+    expect(source.status().error).toBeNull();
+  });
+
+  it("cannot check a listings file that names no revision, so it loads", async () => {
+    await writePair(undefined, "rev-bbbbbbbbbbbb");
+    source = publishedSnapshotSource({ from: dir, checkEveryMs: 0 });
+    await source.ready;
+    expect(source.status().state).toBe("ready");
+    expect(pairMismatch(packListings([]), "rev")).toBeNull();
+    expect(pairMismatch([], "rev")).toBeNull();
+    expect(pairMismatch({ referenceRevision: 7 }, "rev")).toBeNull();
   });
 });
 

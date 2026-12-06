@@ -48,6 +48,22 @@ export function staticSnapshotSource(snapshot: Snapshot): SnapshotSource {
 export const LISTINGS_FILE = "listings.json";
 export const REFERENCE_FILE = "reference.json";
 
+/**
+ * Why two published files are not one build's pair, or null when they are (or
+ * cannot be told apart). The files are written one after the other and read
+ * independently, so a read between the two writes, or a URL whose files were
+ * uploaded at different times, can pair new listings with an old catalogue.
+ *
+ * The listings payload names the reference revision it was built beside in
+ * `referenceRevision`; a payload without it (every build before the field
+ * existed) cannot be checked and passes.
+ */
+export function pairMismatch(listingsPayload: unknown, referenceRevision: string): string | null {
+  const built = (listingsPayload as { referenceRevision?: unknown } | null)?.referenceRevision;
+  if (typeof built !== "string" || built === referenceRevision) return null;
+  return `${LISTINGS_FILE} was built beside reference ${built.slice(0, 12)}, but ${REFERENCE_FILE} is ${referenceRevision.slice(0, 12)}: the two files are from different builds`;
+}
+
 /** Build a snapshot from the two published files' bytes. */
 export function snapshotFromFiles(listingsBytes: Buffer, referenceBytes: Buffer, loadedAt = new Date()): Snapshot {
   const payload = JSON.parse(listingsBytes.toString("utf-8")) as WebPayload;
@@ -55,6 +71,9 @@ export function snapshotFromFiles(listingsBytes: Buffer, referenceBytes: Buffer,
   if (typeof reference?.revision !== "string" || !Array.isArray(reference.places?.records)) {
     throw new Error(`${REFERENCE_FILE} is not a reference snapshot`);
   }
+  const mismatch = pairMismatch(payload, reference.revision);
+  // Usually the second file is still being written: its arrival changes the fingerprint, and the pair is read again.
+  if (mismatch) throw new Error(mismatch);
   const listings = unpackListings(payload);
   const { catalog } = buildReferenceModel(reference);
   return {

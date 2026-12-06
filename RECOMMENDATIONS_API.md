@@ -94,6 +94,14 @@ cannot silently go missing from the API.
   background and keeps serving the old one until it is ready, then swaps.
 - Every response carries `dataRevision` (reference revision + listings hash) and
   `generatedAt`.
+- **One build's pair (2026-12-06).** The two files are written one after the other and
+  read independently, so a read between the writes (or a URL whose files were uploaded
+  apart) can pair new listings with an old catalogue. When `listings.json` carries
+  `referenceRevision` (the catalogue revision it was built beside), a pair that
+  disagrees is refused: the last good snapshot keeps serving and the pair is read
+  again when either file changes. `npm run check:release` applies the same check to
+  `dist/data`. **The published payload does not carry that field yet** (the writer is
+  `scripts/build-web-data.ts`), so today a mismatch cannot be detected and passes.
 
 ## The request
 
