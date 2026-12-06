@@ -109,6 +109,38 @@ describe("estimateMarketRents", () => {
     }
   });
 
+  it("still sees a deal whose copies are geocoded apart and measured a little differently", () => {
+    const homes = town(600);
+    const fair = trueRent(60, 2005, 139.785);
+    const rent = Math.round(fair * 0.7);
+    // One room on four portals: geocoded to the 丁目 or to the lot (up to ~130 m
+    // apart), measured 60 or 61 ㎡ by two agencies, one rent rounded differently.
+    const copy = (id: string, lat: number, sizeM2: number, over = 0) =>
+      listing({ id, name: "メゾン草加", city: "Soka", sizeM2, builtYear: 2005, lat, lon: 139.785, rent: rent + over, layout: "3LDK" });
+    const copies = [copy("lot", 35.825, 60), copy("chome", 35.8262, 61), copy("other-agency", 35.8257, 61, 1_000), copy("aggregator", 35.8253, 60)];
+    const estimates = estimateMarketRents([...homes, ...copies], NOW);
+    for (const { id } of copies) {
+      const result = estimates.get(id!)!;
+      expect(marketVerdict(result)).toBe("deal");
+      expect(result.comparables.some(({ key }) => copies.some((other) => other.id === key))).toBe(false);
+    }
+  });
+
+  it("finds similar homes a little further away rather than settling for unlike ones next door", () => {
+    // A cluster of studios around a family flat, and family flats like it 1.1 km
+    // north: the flats are the better evidence, though more studios are nearer.
+    const homes = town(600);
+    const subject = listing({ id: "subject", sizeM2: 80, builtYear: 2010, lat: 36.0, lon: 139.8, rent: 120_000, layout: "3LDK" });
+    const studios = Array.from({ length: 30 }, (_, i) =>
+      listing({ id: `studio-${i}`, sizeM2: 18, builtYear: 1990, lat: 36.0 + (i % 6) * 0.0001, lon: 139.8 + Math.floor(i / 6) * 0.0001, rent: 40_000, layout: "1R" }));
+    const flats = Array.from({ length: 10 }, (_, i) =>
+      listing({ id: `flat-${i}`, sizeM2: 80, builtYear: 2010, lat: 36.01 + i * 0.0002, lon: 139.8, rent: 120_000, layout: "3LDK" }));
+    const estimates = estimateMarketRents([...homes, subject, ...studios, ...flats], NOW);
+    const { comparables } = estimates.get("subject")!;
+    expect(comparables.length).toBe(4);
+    expect(comparables.every(({ key }) => key.startsWith("flat-"))).toBe(true);
+  });
+
   it("shows the nearest similar homes as evidence, never the home itself", () => {
     const homes = town(600);
     const estimates = estimateMarketRents(homes, NOW);
