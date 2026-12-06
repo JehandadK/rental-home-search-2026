@@ -230,6 +230,12 @@ const DATA_ERRORS = {
   "503": problem("The data is still loading or could not be loaded; see Retry-After"),
   ...ANY_ERRORS,
 };
+/** The operations that rank every home: they run in the ranking worker, under its deadline (ranking.ts). */
+const RANKING_ERRORS = {
+  ...DATA_ERRORS,
+  "503": problem("The data is still loading or could not be loaded, or the ranking could not start in time (the worker is busy); see Retry-After"),
+  "504": problem("The ranking ran past the deadline (API_RANK_TIMEOUT_MS, default 5 s) and was stopped"),
+};
 /** Every operation that takes a body. */
 const BODY_ERRORS = {
   "413": problem(`The body is over ${DEFAULT_MAX_BODY_BYTES / 1024} kB`),
@@ -311,7 +317,7 @@ export function openApiDocument(): JsonSchema {
           summary: "Rank homes (query string)",
           description: "The same as POST /recommendations, with each field as a dotted query key: `?preset=commuter&weights.station=14&filters.layouts=3`.",
           parameters: rankingParameters(),
-          responses: { "200": json("Ranked, explained homes with the scoring used", "RankingResult"), ...DATA_ERRORS },
+          responses: { "200": json("Ranked, explained homes with the scoring used", "RankingResult"), ...RANKING_ERRORS },
         },
       },
       "/recommendations": {
@@ -323,7 +329,7 @@ export function openApiDocument(): JsonSchema {
             required: false,
             content: { "application/json": { schema: ref("RecommendationRequest"), examples: REQUEST_EXAMPLES } },
           },
-          responses: { "200": json("Ranked, explained homes with the scoring used", "RankingResult"), ...BODY_ERRORS, ...DATA_ERRORS },
+          responses: { "200": json("Ranked, explained homes with the scoring used", "RankingResult"), ...BODY_ERRORS, ...RANKING_ERRORS },
         },
       },
       "/homes/{key}/explain": {
@@ -334,7 +340,7 @@ export function openApiDocument(): JsonSchema {
           parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" }, description: "results[].key from a ranking" }],
           // Without an example Swagger UI samples the schema, which sets every weight to 0.
           requestBody: { required: false, content: { "application/json": { schema: ref("RecommendationRequest"), example: EXPLAIN_EXAMPLE } } },
-          responses: { "200": json("The home explained", "HomeExplanationResult"), "404": problem("No home has this key"), ...BODY_ERRORS, ...DATA_ERRORS },
+          responses: { "200": json("The home explained", "HomeExplanationResult"), "404": problem("No home has this key"), ...BODY_ERRORS, ...RANKING_ERRORS },
         },
       },
       "/homes/compare": {
@@ -345,7 +351,7 @@ export function openApiDocument(): JsonSchema {
             required: true,
             content: { "application/json": { schema: ref("CompareRequest"), example: { keys: ["athome-1173156536"], criteria: { preset: "commuter" } } } },
           },
-          responses: { "200": json("Each home explained, and the data gaps they share", "HomeComparison"), ...BODY_ERRORS, ...DATA_ERRORS },
+          responses: { "200": json("Each home explained, and the data gaps they share", "HomeComparison"), ...BODY_ERRORS, ...RANKING_ERRORS },
         },
       },
       "/mcp": {
@@ -364,7 +370,7 @@ export function openApiDocument(): JsonSchema {
             "200": { description: "The JSON-RPC response", content: { "application/json": { schema: { type: "object" } } } },
             "202": { description: "A notification was accepted" },
             "406": { description: "The Accept header must list application/json and text/event-stream" },
-            "504": { description: "The MCP transport did not answer in time (a JSON-RPC error)", content: { "application/json": { schema: { type: "object" } } } },
+            "504": { description: "A tool's ranking ran past the ranking deadline and was stopped, or the MCP transport did not answer within 10 s (a JSON-RPC error)", content: { "application/json": { schema: { type: "object" } } } },
             ...BODY_ERRORS,
             ...DATA_ERRORS,
             "400": { description: "Not a JSON-RPC message, or a batch: one message per request (a JSON-RPC error)", content: { "application/json": { schema: { type: "object" } } } },

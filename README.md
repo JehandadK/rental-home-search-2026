@@ -213,6 +213,15 @@ claude mcp add --transport http rental-recommendations http://localhost:5173/api
 | `--data` / `API_DATA` | `public/data` | A directory, or an `http(s)://…/data/` URL such as the deployed site's (re-checked every minute by ETag) |
 | `API_CORS_ORIGINS` | none | Browser origins allowed to call it, or `*` |
 | `API_RATE_LIMIT` | `120` | Data requests per client per minute |
+| `API_RANK_TIMEOUT_MS` | `5000` | Ranking deadline: a ranking that runs longer is stopped and answered 504 |
+| `API_RANK_WORKER` | `1` | `0` ranks in-process, where the deadline is **not** enforced |
+
+Rankings run in a worker thread, so the server keeps answering (health, criteria,
+places, docs) while one runs, and one that overruns the deadline is really stopped: the
+worker is terminated and restarted, and the request gets a 504 (a problem over REST,
+JSON-RPC -32001 over MCP). Rankings run one at a time; one that cannot start within twice
+the deadline gets a 503 with `Retry-After`. Details: "Ranking deadline" in
+[RECOMMENDATIONS_API.md](RECOMMENDATIONS_API.md).
 
 The API is for testing on this machine: it has no auth layer yet, so it answers only
 requests addressed to localhost that come from this machine. `npm run dev` and

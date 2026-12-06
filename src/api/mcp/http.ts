@@ -11,10 +11,13 @@
  * would multiply the work a rate-limited request can ask for, and a batch
  * holding a request and its own cancel never answers.
  *
- * The time limit covers a transport that never answers (such a batch, were
- * one let through). It cannot interrupt a tool: ranking is synchronous, so the
- * timer only fires once the ranking has returned. What bounds a request is
- * the work it can ask for (one ranking; see rankHomes.ts).
+ * Two limits answer 504 (JSON-RPC -32001). A tool whose ranking the ranking
+ * worker stopped at its deadline (API_RANK_TIMEOUT_MS; see ranking.ts) is
+ * answered at once, as the REST API answers it. And a request the transport
+ * has not answered within MCP_REQUEST_TIMEOUT_MS is answered regardless; with
+ * rankings in the worker the main thread is free, so that timer fires on
+ * time. With API_RANK_WORKER=0 rankings run in-process: neither limit can
+ * then stop one, and the second fires only after it returns.
  */
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { ApiService } from "../service";
@@ -34,7 +37,7 @@ export interface McpHttpResponse {
   body: string;
 }
 
-/** How long to wait for the transport's answer; not a limit on a tool's own (synchronous) work. */
+/** How long to wait for the transport's answer, whatever it is doing. */
 export const MCP_REQUEST_TIMEOUT_MS = 10_000;
 
 const jsonRpcError = (status: number, code: number, message: string): McpHttpResponse => ({
@@ -62,7 +65,11 @@ export async function handleMcpHttp(
   if (Array.isArray(request.body)) {
     return jsonRpcError(400, -32600, "JSON-RPC batches are not supported; send one message per request");
   }
-  const server = createMcpServer(service, options);
+  let stopped!: () => void;
+  const deadline = new Promise<McpHttpResponse>((resolve) => {
+    stopped = () => resolve(jsonRpcError(504, -32001, "Request timed out: the ranking ran past its deadline and was stopped"));
+  });
+  const server = createMcpServer(service, { ...options, onDeadline: () => stopped() });
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   try {
     await server.connect(transport);
@@ -77,7 +84,7 @@ export async function handleMcpHttp(
       response.headers.forEach((value, name) => { out[name] = value; });
       return { status: response.status, headers: out, body: await response.text() };
     })();
-    return await withTimeout(answered, options.timeoutMs ?? MCP_REQUEST_TIMEOUT_MS, () => jsonRpcError(504, -32001, "Request timed out"));
+    return await withTimeout(Promise.race([answered, deadline]), options.timeoutMs ?? MCP_REQUEST_TIMEOUT_MS, () => jsonRpcError(504, -32001, "Request timed out"));
   } finally {
     await server.close().catch(() => {});
   }

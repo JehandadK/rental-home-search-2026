@@ -1,7 +1,8 @@
 /**
  * The HTTP transport: routes, JSON bodies, RFC 9457 problems, docs, and the
  * guards a server needs (localhost only, CORS, body limits, a rate limit,
- * timeouts on receiving a request). There is no auth layer yet, so it answers
+ * timeouts on receiving a request, a deadline on rankings: see ranking.ts).
+ * There is no auth layer yet, so it answers
  * this machine only: the request must be addressed to localhost (421) and come
  * from a loopback address (403), also when the website's dev server, which
  * listens on the network, mounts it. Read-only: every handler is in service.ts.
@@ -122,12 +123,12 @@ export function createApiHandler(config: ServerConfig): (request: ApiRequest) =>
     { method: "GET", pattern: /^\/v1\/criteria$/, data: true, handle: () => ok(service.criteria()) },
     { method: "GET", pattern: /^\/v1\/presets$/, data: true, handle: () => ok(service.presets()) },
     { method: "GET", pattern: /^\/v1\/places$/, data: true, handle: ({ url }) => ok(service.places(url.searchParams)) },
-    { method: "GET", pattern: /^\/v1\/rankings$/, data: true, handle: ({ url }) => ok(service.rankingsFromQuery(url.searchParams)) },
-    { method: "POST", pattern: /^\/v1\/recommendations$/, data: true, handle: async ({ body }) => ok(service.recommendations(await body())) },
-    { method: "POST", pattern: /^\/v1\/homes\/compare$/, data: true, handle: async ({ body }) => ok(service.compare(await body())) },
+    { method: "GET", pattern: /^\/v1\/rankings$/, data: true, handle: async ({ url }) => ok(await service.rankingsFromQuery(url.searchParams)) },
+    { method: "POST", pattern: /^\/v1\/recommendations$/, data: true, handle: async ({ body }) => ok(await service.recommendations(await body())) },
+    { method: "POST", pattern: /^\/v1\/homes\/compare$/, data: true, handle: async ({ body }) => ok(await service.compare(await body())) },
     {
       method: "POST", pattern: /^\/v1\/homes\/([^/]+)\/explain$/, data: true,
-      handle: async ({ params: [key], body }) => ok(service.explain(decodeSegment(key), await body())),
+      handle: async ({ params: [key], body }) => ok(await service.explain(decodeSegment(key), await body())),
     },
     {
       method: "POST", pattern: /^\/v1\/mcp$/, data: true,

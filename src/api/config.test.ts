@@ -5,8 +5,16 @@ describe("parseApiConfig", () => {
   it("defaults to loopback on 8787 with no auth", () => {
     expect(parseApiConfig([], {}, "/data")).toEqual({
       ok: true,
-      config: { host: "127.0.0.1", port: 8787, dataDir: "/data", corsOrigins: [], rateLimitPerMinute: 120 },
+      config: { host: "127.0.0.1", port: 8787, dataDir: "/data", corsOrigins: [], rateLimitPerMinute: 120, rankTimeoutMs: 5_000, rankWorker: true },
     });
+  });
+
+  it("takes the ranking deadline and the in-process switch from the environment, and refuses nonsense", () => {
+    expect(parseApiConfig([], { API_RANK_TIMEOUT_MS: "50", API_RANK_WORKER: "0" }, "/data")).toMatchObject({ ok: true, config: { rankTimeoutMs: 50, rankWorker: false } });
+    for (const value of ["0", "-1", "1.5", "abc", "600001"]) {
+      expect(parseApiConfig([], { API_RANK_TIMEOUT_MS: value }, "/data"), value).toMatchObject({ ok: false, error: expect.stringContaining("API_RANK_TIMEOUT_MS") });
+    }
+    expect(parseApiConfig([], { API_RANK_WORKER: "maybe" }, "/data")).toMatchObject({ ok: false, error: expect.stringContaining("API_RANK_WORKER") });
   });
 
   it("takes flags over the environment", () => {

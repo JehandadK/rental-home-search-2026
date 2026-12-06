@@ -73,7 +73,7 @@ describe("MCP over HTTP at /v1/mcp", () => {
     const client = await connect(inMemoryFetch());
     const body = { preset: "commuter", page: { limit: 2 } };
     const first = await client.callTool({ name: "rank_homes", arguments: body });
-    expect(first.structuredContent).toEqual(service().recommendations(body));
+    expect(first.structuredContent).toEqual(await service().recommendations(body));
     const request = structuredClone((first.structuredContent as { request: { weights: Record<string, number> } }).request);
     request.weights.station = 20;
     const second = await client.callTool({ name: "rank_homes", arguments: request });
