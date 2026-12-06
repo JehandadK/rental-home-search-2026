@@ -20,6 +20,12 @@
  * UR賃貸 leases directly: no key money, agency fee or guarantor company, and
  * a two-month deposit. Its own ads state that; for a portal ad of a UR room
  * those terms fill whatever the ad leaves out.
+ *
+ * Monthly costs follow the same rule as the move-in ones: a figure the ad
+ * prints is used as it is, and one it omits is never read as ¥0. The
+ * displayed monthly total leaves an unknown parking charge out and is flagged
+ * (`StayCost.parkingUnknown`); the score charges an assumed typical price
+ * instead (`scoredMonthlyCost`), so an ad that says less never looks cheaper.
  */
 import type { EnrichedListing, MoveInCosts, ParkingInfo } from "./types";
 import { parseFeeNotes, sumFees, type FeeItem } from "./feeNotes";
@@ -204,12 +210,13 @@ export function sunkCostInMonths(costs: MoveInCosts, rent: number): number {
 }
 
 /**
- * Monthly parking charge, in yen.
+ * Monthly parking charge as the ad prints it, in yen — for display.
  *
  * In Saitama a car space is almost always billed separately from rent, so a
  * ¥80,000 flat with ¥8,000 parking really costs ¥88,000 a month if you own a
- * car. Returns 0 when parking is free or not needed, and null when the
- * listing simply does not say.
+ * car. Returns 0 when parking is free or the ad says there is no space to pay
+ * for, and null when the listing simply does not say. For what a household
+ * with a car would pay, use `parkingChargeYen`: no space is not a ¥0 space.
  */
 export function parkingMonthlyYen(listing: EnrichedListing): number | null {
   const structured = parkingInfo(listing);
@@ -229,24 +236,69 @@ export function parkingInfo(listing: EnrichedListing): ParkingInfo | null {
 }
 
 /**
- * Rent plus parking — the true monthly outlay for a car-owning household.
- * Falls back to plain rent when the listing gives no parking information.
+ * What keeping a car at this home costs each month, or null when the ad does
+ * not settle it. Three cases are unknown, and none of them is ¥0:
+ *
+ *   - the ad says nothing about parking;
+ *   - it states a space without a price;
+ *   - it states that there is no space: the car then goes to a monthly lot
+ *     nearby, at a price the ad does not give.
  */
-export function effectiveMonthlyCost(
-  listing: EnrichedListing,
-  includeParking: boolean,
-): number {
-  if (!includeParking) return listing.rent;
-  return listing.rent + (parkingMonthlyYen(listing) ?? 0);
+export function parkingChargeYen(listing: EnrichedListing): number | null {
+  const structured = parkingInfo(listing);
+  if (structured && !structured.available) return null;
+  return structured ? structured.monthlyYen : listing.costs?.parkingYen ?? null;
 }
 
 /**
- * Money that leaves the account every month: rent (already including
- * 管理費・共益費), recurring extras the ad lists outside rent (サポート費 …),
- * and parking when the household keeps a car.
+ * Money that leaves the account every month, as far as the ad states it:
+ * rent (already including 管理費・共益費), recurring extras the ad lists
+ * outside rent (サポート費 …), and parking when the household keeps a car.
+ *
+ * An unknown parking charge adds nothing here, so this is a lower bound for
+ * those homes; `stayCost` flags them (`parkingUnknown`) and the views mark the
+ * figure. The score does not use this lower bound: see `scoredMonthlyCost`.
  */
 export function monthlyOutlay(listing: EnrichedListing, includeParking: boolean): number {
-  return effectiveMonthlyCost(listing, includeParking) + monthlyExtrasYen(listing);
+  const parking = includeParking ? parkingChargeYen(listing) ?? 0 : 0;
+  return listing.rent + monthlyExtrasYen(listing) + parking;
+}
+
+/** The monthly cost the rent criterion scores, and how parking entered it. */
+export interface ScoredMonthlyCost {
+  /** Rent, recurring extras and, when parking counts, the stated or assumed charge. */
+  yen: number;
+  /** The parking charge counted in `yen`; 0 when parking does not count. */
+  parkingYen: number;
+  /** True when `parkingYen` is the assumption, because the ad gives no price. */
+  parkingAssumed: boolean;
+}
+
+/**
+ * The monthly cost to score. It is the displayed `monthlyOutlay`, except that
+ * with parking counted a home whose ad gives no price is charged
+ * `parkingIfUnstatedYen` instead of nothing.
+ *
+ * Why an assumption: about seven ads in ten give no parking price. Scoring
+ * those on rent alone made each look cheaper than the same home with its
+ * price printed, so saying less ranked higher. Leaving the rent criterion
+ * unscored for them would drop the most important criterion for most of the
+ * market. A typical local charge treats the unknown as neither free nor
+ * dear, the same way an unstated 敷金 or 礼金 is costed above, and the score
+ * part says that it was assumed.
+ */
+export function scoredMonthlyCost(
+  listing: EnrichedListing,
+  includeParking: boolean,
+  parkingIfUnstatedYen: number,
+): ScoredMonthlyCost {
+  const stated = includeParking ? parkingChargeYen(listing) : 0;
+  const parkingYen = stated ?? parkingIfUnstatedYen;
+  return {
+    yen: listing.rent + monthlyExtrasYen(listing) + parkingYen,
+    parkingYen,
+    parkingAssumed: stated == null,
+  };
 }
 
 /** A standard Japanese lease runs two years before 更新. */
@@ -261,7 +313,10 @@ export interface StayCost {
   sunk: number;
   /** sunk + monthly × months. */
   total: number;
-  /** Parking was meant to count but the listing does not say what it costs. */
+  /**
+   * Parking was meant to count but the listing does not say what it costs
+   * (no price, or no space on site), so `monthly` and `total` leave it out.
+   */
   parkingUnknown: boolean;
 }
 
@@ -283,6 +338,6 @@ export function stayCost(
     monthly,
     sunk,
     total: sunk + monthly * months,
-    parkingUnknown: includeParking && parkingMonthlyYen(listing) == null,
+    parkingUnknown: includeParking && parkingChargeYen(listing) == null,
   };
 }

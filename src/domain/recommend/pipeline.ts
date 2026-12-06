@@ -77,17 +77,18 @@ export function filterCandidates(
   listings: readonly EnrichedListing[],
   filters: ListingFilters,
   marks: MarkMap,
+  now: Date = new Date(),
 ): EnrichedListing[] {
   return listings.filter(
     (listing) =>
-      matchesListing(listing, filters) &&
+      matchesListing(listing, filters, now) &&
       matchesMarkFilter(marks[listingKey(listing)], filters.markFilter),
   );
 }
 
 /** Score every candidate, keeping their order. */
-export function scoreCandidates(candidates: readonly EnrichedListing[], config: ScoringConfig): ScoredRow[] {
-  return candidates.map((listing) => ({ listing, score: scoreListing(listing, config) }));
+export function scoreCandidates(candidates: readonly EnrichedListing[], config: ScoringConfig, now: Date = new Date()): ScoredRow[] {
+  return candidates.map((listing) => ({ listing, score: scoreListing(listing, config, now) }));
 }
 
 /** Rows at or above the minimum score; an unscoreable row counts as -1. Returns the input when there is no cut. */
@@ -130,15 +131,16 @@ export function emptyResultHints(
   filters: ListingFilters,
   marks: MarkMap,
   config: ScoringConfig,
+  now: Date = new Date(),
 ): RelaxationHint[] {
   const scores = new Map<EnrichedListing, ScoredRow["score"]>();
   const scoreOf = (listing: EnrichedListing) => {
-    if (!scores.has(listing)) scores.set(listing, scoreListing(listing, config));
+    if (!scores.has(listing)) scores.set(listing, scoreListing(listing, config, now));
     return scores.get(listing)!;
   };
   const scoreCuts = (relaxed: ListingFilters) => relaxed.minScore > 0 || hasReachCap(relaxed);
   const countMatching = (relaxed: ListingFilters) => available.filter((listing) =>
-    matchesListing(listing, relaxed)
+    matchesListing(listing, relaxed, now)
     && matchesMarkFilter(marks[listingKey(listing)], relaxed.markFilter)
     && (!scoreCuts(relaxed) || (isWithinReach(scoreOf(listing), relaxed) && (relaxed.minScore <= 0 || (scoreOf(listing).total ?? -1) >= relaxed.minScore))),
   ).length;
@@ -158,6 +160,8 @@ export interface RecommendationInput {
   marks?: MarkMap;
   duplicateDecisions?: Readonly<Record<string, DuplicateDecision>>;
   availabilityMarks?: AvailabilityMap;
+  /** The request's clock, for "new only" and building age; the current time when omitted. */
+  now?: Date;
 }
 
 export interface Recommendation {
@@ -183,11 +187,12 @@ export function recommend(input: RecommendationInput, options: { hints?: boolean
   const resolved = resolvePlaces(listings, index, selection);
   const withMarks = overlayAvailability(resolved, input.availabilityMarks ?? {});
   const available = mergeConfirmedDuplicates(withMarks, leadOf);
-  const candidates = filterCandidates(available, filters, marks);
-  const scored = scoreCandidates(candidates, config);
+  const now = input.now ?? new Date();
+  const candidates = filterCandidates(available, filters, marks, now);
+  const scored = scoreCandidates(candidates, config, now);
   const ranked = [...meetsMinScore(withinReach(scored, filters), filters.minScore)].sort(byScoreDesc);
   const hints = ranked.length > 0 || available.length === 0 || options.hints === false
     ? []
-    : emptyResultHints(available, filters, marks, config);
+    : emptyResultHints(available, filters, marks, config, now);
   return { available, scored, ranked, relaxationHints: hints };
 }

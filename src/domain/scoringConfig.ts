@@ -97,6 +97,14 @@ export interface ScoringConfig {
    */
   includeParking: boolean;
 
+  /**
+   * The monthly charge scored for a home whose ad gives no parking price
+   * (nothing said, a space without a price, or no space on site), when
+   * `includeParking` is on. The default is the median of the prices the ads
+   * do state (¥8,000 + tax); see `scoredMonthlyCost`.
+   */
+  parkingIfUnstatedYen: number;
+
   /** Travel-time estimation knobs (see domain/geo.ts). */
   walkSpeedMPerMin: number;
   /** Cycling speed; ~15 km/h door-to-door including stops. */
@@ -176,6 +184,7 @@ export const DEFAULT_CONFIG: ScoringConfig = {
   },
   includeHoikuen: false,
   includeParking: false,
+  parkingIfUnstatedYen: 8_800,
   travelMode: "walk",
   walkSpeedMPerMin: 80,
   bicycleSpeedMPerMin: 250,

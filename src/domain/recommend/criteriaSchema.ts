@@ -285,6 +285,13 @@ export const FIELD_SPECS: readonly FieldSpec[] = [
     write: (c, v) => { c.config.includeParking = v as boolean; },
   },
   {
+    path: "travel.parkingIfUnstatedYen", group: "travel", label: "Parking if unstated", unit: "¥/mo",
+    description: "With travel.includeParking, the charge scored for a home whose ad gives no parking price",
+    type: { kind: "number", min: 0, max: 200_000 },
+    read: (c) => c.config.parkingIfUnstatedYen,
+    write: (c, v) => { c.config.parkingIfUnstatedYen = v as number; },
+  },
+  {
     path: "travel.includeHoikuen", group: "travel", label: "Count 保育園 as kindergarten",
     description: "Let daycares (保育園) count towards the kindergarten distance",
     type: { kind: "boolean" },
@@ -325,7 +332,7 @@ export const FIELD_SPECS: readonly FieldSpec[] = [
   filter("sizeMin", "Minimum size", "Smallest floor area; homes with unknown size are dropped", { kind: "nullableNumber", min: 0, max: 1_000 }, "㎡"),
   filter("sizeMax", "Maximum size", "Largest floor area; homes with unknown size are dropped", { kind: "nullableNumber", min: 0, max: 1_000 }, "㎡"),
   filter("layouts", "Layouts", 'Minimum room count: "3" keeps 3K/3DK/3LDK and larger, "4" every 4-room-or-larger layout ([] = all; with several, the smallest applies)', { kind: "stringList", values: "layouts" }),
-  filter("parking", "Parking", "required = a space must exist; free = at no monthly charge. Homes that do not say are kept", enumOf(["any", "required", "free"])),
+  filter("parking", "Parking", "required = a space must exist; free = at no monthly charge (a space with no stated price is dropped). Homes that say nothing about parking are kept", enumOf(["any", "required", "free"])),
   filter("parkingMaxYen", "Parking price cap", "Drop homes whose parking costs more (null = no cap)", { kind: "nullableNumber", min: 0, max: 200_000 }, "¥/mo"),
   filter("poi1MaxMinutes", "Private school reach", "Drop homes more than this many travel minutes (travel.mode) from the nearest counted private school (null = no cap)", { kind: "nullableNumber", min: 1, max: 600 }, "min"),
   filter("poi2MaxMinutes", "Mosque reach", "Drop homes more than this many travel minutes (travel.mode) from the nearest counted mosque (null = no cap)", { kind: "nullableNumber", min: 1, max: 600 }, "min"),

@@ -283,3 +283,40 @@ describe("agency filter", () => {
     ]);
   });
 });
+
+describe("parking filters and unknown prices", () => {
+  const park = (available: boolean, monthlyYen: number | null) =>
+    make({ parking: { available, monthlyYen, location: "onsite", distanceM: null, raw: "x" } });
+  const free = { ...EMPTY_FILTERS, parking: "free" as const };
+
+  it("'free' drops a space whose price is not stated: unknown is not free", () => {
+    expect(matchesListing(park(true, null), free)).toBe(false);
+    expect(matchesListing(park(true, 0), free)).toBe(true);
+  });
+
+  it("'free' still keeps a home that says nothing about parking", () => {
+    expect(matchesListing(make({}), free)).toBe(true);
+  });
+
+  it("reads a bare parkingYen as a stated price", () => {
+    const paid = make({ costs: { parkingYen: 9_000 } });
+    expect(matchesListing(paid, free)).toBe(false);
+    expect(matchesListing(paid, { ...EMPTY_FILTERS, parking: "required" })).toBe(true);
+    expect(matchesListing(paid, { ...EMPTY_FILTERS, parkingMaxYen: 8_000 })).toBe(false);
+    expect(matchesListing(make({ costs: { parkingYen: 0 } }), free)).toBe(true);
+  });
+
+  it("keeps an unpriced space under 'required' and under a price cap", () => {
+    expect(matchesListing(park(true, null), { ...EMPTY_FILTERS, parking: "required" })).toBe(true);
+    expect(matchesListing(park(true, null), { ...EMPTY_FILTERS, parkingMaxYen: 5_000 })).toBe(true);
+  });
+});
+
+describe("the new-only filter's clock", () => {
+  it("counts the window from the clock it is given, not the machine's", () => {
+    const home = make({ status: "active", firstSeenAt: "2026-10-01T00:00:00.000Z" });
+    const newOnly = { ...EMPTY_FILTERS, newOnly: true, newWithinDays: 3 };
+    expect(matchesListing(home, newOnly, new Date("2026-10-02T00:00:00.000Z"))).toBe(true);
+    expect(matchesListing(home, newOnly, new Date("2026-10-09T00:00:00.000Z"))).toBe(false);
+  });
+});

@@ -7,12 +7,7 @@ import { FEATURE_PARAMETERS, travelSpeed, type ScoringConfig } from "./scoringCo
 import type { EnrichedListing, Proximity, ScoringCriterionKey } from "./types";
 import { featureState } from "./listingAttributes";
 import { estimateWalkMinutes, round1 } from "./geo";
-import {
-  computeMoveInCosts,
-  effectiveMonthlyCost,
-  parkingMonthlyYen,
-  sunkCostInMonths,
-} from "./moveInCost";
+import { computeMoveInCosts, monthlyExtrasYen, scoredMonthlyCost, sunkCostInMonths } from "./moveInCost";
 
 /** One parameter's contribution to the total. */
 export interface ScorePart {
@@ -40,13 +35,19 @@ export interface ScoredRow {
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
-/** Map a value onto 0–100 where lower raw values are better. */
+/**
+ * Map a value onto 0–100 where lower raw values are better. Anchors that
+ * leave no range between them (equal, or the wrong way round) make a step at
+ * the full-score anchor rather than dividing by zero.
+ */
 export function lowerIsBetter(value: number, fullAtOrBelow: number, zeroAtOrAbove: number): number {
+  if (zeroAtOrAbove <= fullAtOrBelow) return value <= fullAtOrBelow ? 100 : 0;
   return clamp((100 * (zeroAtOrAbove - value)) / (zeroAtOrAbove - fullAtOrBelow), 0, 100);
 }
 
-/** Map a value onto 0–100 where higher raw values are better. */
+/** Map a value onto 0–100 where higher raw values are better; a step when the anchors leave no range. */
 export function higherIsBetter(value: number, fullAtOrAbove: number, zeroAtOrBelow: number): number {
+  if (fullAtOrAbove <= zeroAtOrBelow) return value >= fullAtOrAbove ? 100 : 0;
   return clamp((100 * (value - zeroAtOrBelow)) / (fullAtOrAbove - zeroAtOrBelow), 0, 100);
 }
 
@@ -66,7 +67,8 @@ function travelMinutesOf(prox: Proximity | undefined, config: ScoringConfig): nu
   return round1(estimateWalkMinutes(prox.distM, travelSpeed(config), config.detourFactor));
 }
 
-const CURRENT_YEAR = new Date().getFullYear();
+/** The calendar year in Japan, where the buildings are, at `now`. */
+export const japanYear = (now: Date): number => new Date(now.getTime() + 9 * 3_600_000).getUTCFullYear();
 
 /**
  * The station time prefers the agent-listed 徒歩分 (a real measured route)
@@ -94,14 +96,18 @@ function effectiveStationMinutes(listing: EnrichedListing, config: ScoringConfig
 }
 
 /** Building age in years; null when the construction year is unknown. */
-function buildingAge(listing: EnrichedListing): number | null {
-  return listing.builtYear != null ? CURRENT_YEAR - listing.builtYear : null;
+function buildingAge(listing: EnrichedListing, now: Date): number | null {
+  return listing.builtYear != null ? japanYear(now) - listing.builtYear : null;
 }
 
-/** Score every parameter of one listing. */
-export function scoreListing(listing: EnrichedListing, config: ScoringConfig): ListingScore {
+/**
+ * Score every parameter of one listing. `now` is the clock building age is
+ * counted from: pass the request's, so a long-running process does not keep
+ * the year it started in.
+ */
+export function scoreListing(listing: EnrichedListing, config: ScoringConfig, now: Date = new Date()): ListingScore {
   const { weights, walkZeroMinutes: zero } = config;
-  const age = buildingAge(listing);
+  const age = buildingAge(listing, now);
   const childcare = config.includeHoikuen ? listing.childcareAny : listing.kindergarten;
   const stationMin = effectiveStationMinutes(listing, config);
   const poi1Min = travelMinutesOf(listing.poi1, config);
@@ -115,11 +121,28 @@ export function scoreListing(listing: EnrichedListing, config: ScoringConfig): L
   const moveIn = computeMoveInCosts(listing, config.moveIn);
   const sunkMonths = round1(sunkCostInMonths(moveIn, listing.rent));
 
-  const monthly = effectiveMonthlyCost(listing, config.includeParking);
-  const parking = parkingMonthlyYen(listing);
+  // The rent criterion scores the monthly total the views display: rent,
+  // the recurring extras outside it and, for a household with a car, parking
+  // (assumed when the ad gives no price; see scoredMonthlyCost).
+  const cost = scoredMonthlyCost(listing, config.includeParking, config.parkingIfUnstatedYen);
+  const monthly = cost.yen;
+  const extras = monthlyExtrasYen(listing);
+  // Rent per ㎡ prices the floor area, so parking stays out of it: a car space
+  // costs the same beside 25㎡ as beside 80㎡, and dividing it by the area made
+  // small flats look dear per ㎡. It is counted once, in the rent criterion.
+  // The recurring extras are part of what the room itself costs, like 管理費.
+  const roomMonthly = listing.rent + extras;
   const rentPerM2 = listing.sizeM2 != null && listing.sizeM2 > 0
-    ? Math.round(monthly / listing.sizeM2)
+    ? Math.round(roomMonthly / listing.sizeM2)
     : null;
+  const rentDetail = [
+    `¥${listing.rent.toLocaleString()} rent`,
+    ...(extras ? [`¥${extras.toLocaleString()} monthly extras`] : []),
+    ...(!config.includeParking ? []
+      : cost.parkingAssumed ? [`¥${cost.parkingYen.toLocaleString()} parking assumed (price not stated)`]
+      : cost.parkingYen ? [`¥${cost.parkingYen.toLocaleString()} parking`]
+      : ["free parking"]),
+  ];
 
   const parts: ScorePart[] = [
     {
@@ -127,10 +150,7 @@ export function scoreListing(listing: EnrichedListing, config: ScoringConfig): L
       value: monthly,
       score: lowerIsBetter(monthly, config.rentFullScoreBelow, config.rentZeroScoreAbove),
       weight: weights.rent,
-      detail:
-        config.includeParking && parking
-          ? `¥${listing.rent.toLocaleString()} rent + ¥${parking.toLocaleString()} parking`
-          : undefined,
+      detail: rentDetail.length > 1 ? rentDetail.join(" + ") : undefined,
     },
     {
       key: "rentPerM2",
@@ -144,7 +164,7 @@ export function scoreListing(listing: EnrichedListing, config: ScoringConfig): L
         : null,
       weight: weights.rentPerM2,
       detail: listing.sizeM2 != null
-        ? `¥${monthly.toLocaleString()} ÷ ${listing.sizeM2}㎡ exclusive area`
+        ? `¥${roomMonthly.toLocaleString()} ÷ ${listing.sizeM2}㎡ exclusive area`
         : undefined,
     },
     {

@@ -4,6 +4,8 @@ import {
   computeMoveInCosts,
   DEFAULT_MOVE_IN_ASSUMPTIONS,
   monthlyOutlay,
+  parkingChargeYen,
+  scoredMonthlyCost,
   stayCost,
   sunkCostInMonths,
 } from "./moveInCost";
@@ -297,5 +299,43 @@ describe("stated fees and UR terms", () => {
     const c = computeMoveInCosts(listing({ name: "URBAN HOUSE" }));
     expect(c).toEqual(assumed);
     expect(c).toMatchObject({ agencyFee: 110_000, guarantorFee: 50_000, urTerms: false });
+  });
+});
+
+describe("parking a household with a car would pay", () => {
+  const park = (available: boolean, monthlyYen: number | null) =>
+    listing({ rent: 80_000, parking: { available, monthlyYen, location: null, distanceM: null, raw: "x" } });
+
+  it("is unknown, never ¥0, when the ad gives no price or no space", () => {
+    expect(parkingChargeYen(listing())).toBeNull();
+    expect(parkingChargeYen(park(true, null))).toBeNull();
+    // No space on site: the car goes to a lot elsewhere, at an unstated price.
+    expect(parkingChargeYen(park(false, null))).toBeNull();
+    expect(parkingChargeYen(park(true, 0))).toBe(0);
+    expect(parkingChargeYen(park(true, 7_700))).toBe(7_700);
+    expect(parkingChargeYen(listing({ costs: { parkingYen: 9_000 } }))).toBe(9_000);
+  });
+
+  it("flags a home with no space as an unknown parking cost", () => {
+    const cost = stayCost(park(false, null), DEFAULT_MOVE_IN_ASSUMPTIONS, true);
+    expect(cost.parkingUnknown).toBe(true);
+    expect(cost.monthly).toBe(80_000);
+  });
+
+  it("scores an unstated price at the assumed charge, so saying less is not cheaper", () => {
+    const stated = scoredMonthlyCost(park(true, 8_000), true, 8_800);
+    expect(stated).toEqual({ yen: 88_000, parkingYen: 8_000, parkingAssumed: false });
+    for (const silent of [listing({ rent: 80_000 }), park(true, null), park(false, null)]) {
+      const assumed = scoredMonthlyCost(silent, true, 8_800);
+      expect(assumed).toEqual({ yen: 88_800, parkingYen: 8_800, parkingAssumed: true });
+      expect(assumed.yen).toBeGreaterThanOrEqual(stated.yen);
+    }
+    expect(scoredMonthlyCost(park(true, 0), true, 8_800).yen).toBe(80_000);
+  });
+
+  it("counts no parking at all for a household without a car, and adds the recurring extras", () => {
+    expect(scoredMonthlyCost(park(true, 8_000), false, 8_800)).toEqual({ yen: 80_000, parkingYen: 0, parkingAssumed: false });
+    const extras = listing({ rent: 80_000, costs: { monthlyExtrasYen: 1_100 } });
+    expect(scoredMonthlyCost(extras, false, 8_800).yen).toBe(monthlyOutlay(extras, false));
   });
 });

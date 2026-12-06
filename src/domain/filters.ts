@@ -10,6 +10,7 @@ import type { ReferenceCity } from "./referenceData";
 import { isNewListing, isSold, NEW_LISTING_WINDOW_DAYS } from "./lifecycle";
 import type { MarkFilter } from "./marks";
 import { isLikelyRented, isRentedOut } from "./availability";
+import { parkingChargeYen, parkingInfo } from "./moveInCost";
 import { isUrListing } from "./ur";
 
 export type AreaMode = "include" | "exclude";
@@ -79,7 +80,9 @@ export interface ListingFilters {
    * Parking requirement:
    *   any      — no constraint
    *   required — a space must be available (free or paid)
-   *   free     — a space must be available at no monthly charge
+   *   free     — a space must be available at no monthly charge; a space
+   *              with no stated price is not free
+   * Homes that say nothing about parking pass all three.
    */
   parking: "any" | "required" | "free";
   /** Reject listings whose monthly parking charge exceeds this (yen). */
@@ -311,8 +314,11 @@ export function roomMinimum(layouts: readonly string[]): number | null {
   return layouts.length ? Math.min(...layouts.map(Number), MAX_ROOM_MINIMUM) : null;
 }
 
-/** True when a listing passes every active filter (score-independent parts). */
-export function matchesListing(listing: EnrichedListing, filters: ListingFilters): boolean {
+/**
+ * True when a listing passes every active filter (score-independent parts).
+ * `now` is the clock the "new only" window is counted from.
+ */
+export function matchesListing(listing: EnrichedListing, filters: ListingFilters, now: Date = new Date()): boolean {
   if (filters.cities.length > 0 && !(listing.city && filters.cities.includes(listing.city))) {
     return false;
   }
@@ -350,7 +356,7 @@ export function matchesListing(listing: EnrichedListing, filters: ListingFilters
 
   if (filters.status === "active" && isSold(listing)) return false;
   if (filters.status === "sold" && !isSold(listing)) return false;
-  if (filters.newOnly && !isNewListing(listing, new Date(), filters.newWithinDays)) return false;
+  if (filters.newOnly && !isNewListing(listing, now, filters.newWithinDays)) return false;
 
   if (filters.likelyRented !== "show") {
     const likely = isLikelyRented(listing);
@@ -376,20 +382,23 @@ export function matchesListing(listing: EnrichedListing, filters: ListingFilters
  * Parking constraints. Listings that simply never stated their parking are
  * kept — excluding them would silently hide most of the market rather than
  * answering the question asked.
+ *
+ * An ad that does state a space but no price is different under `free`: it
+ * addressed parking and did not call it free, and an unknown price is not
+ * ¥0, so it is dropped. (A free space is a selling point; ads print 無料.)
+ * Under a price cap it is kept, since nothing shows it to exceed the cap.
  */
 function matchesParking(listing: EnrichedListing, filters: ListingFilters): boolean {
-  const parking = listing.parking ?? listing.costs?.parking ?? null;
-  const stated = parking != null;
+  const parking = parkingInfo(listing);
+  // The price as stated: the structured record's, else a bare `costs.parkingYen`.
+  const price = parkingChargeYen(listing);
+  const stated = parking != null || price != null;
+  const available = parking ? parking.available : price != null;
 
-  if (filters.parking === "required" && stated && !parking.available) return false;
-  if (filters.parking === "free" && stated && (!parking.available || (parking.monthlyYen ?? 0) > 0)) {
-    return false;
-  }
+  if (filters.parking === "required" && stated && !available) return false;
+  if (filters.parking === "free" && stated && (!available || price !== 0)) return false;
 
-  if (filters.parkingMaxYen != null && stated && parking.available) {
-    const cost = parking.monthlyYen;
-    if (cost != null && cost > filters.parkingMaxYen) return false;
-  }
+  if (filters.parkingMaxYen != null && available && price != null && price > filters.parkingMaxYen) return false;
 
   return true;
 }

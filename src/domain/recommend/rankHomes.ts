@@ -156,7 +156,7 @@ const filterPath = (field: keyof ListingFilters) => (field === "minScore" ? "ran
 
 const partScore = (row: ScoredRow, key: ScoringCriterionKey) => row.score.parts.find((part) => part.key === key)?.score ?? null;
 
-function run(context: RecommendationContext, criteria: Criteria, options: { hints?: boolean } = {}): Recommendation {
+function run(context: RecommendationContext, criteria: Criteria, now: Date, options: { hints?: boolean } = {}): Recommendation {
   return recommend({
     listings: context.listings,
     index: context.index,
@@ -166,6 +166,7 @@ function run(context: RecommendationContext, criteria: Criteria, options: { hint
     marks: criteria.state.marks,
     duplicateDecisions: criteria.state.duplicateDecisions,
     availabilityMarks: criteria.state.availabilityMarks,
+    now,
   }, options);
 }
 
@@ -199,11 +200,11 @@ export function rankHomes(
   options: { now?: Date } = {},
 ): RankingResult {
   const { criteria } = decoded;
-  const recommendation = run(context, criteria);
+  const now = options.now ?? new Date();
+  const recommendation = run(context, criteria, now);
   const rows = finalRows(recommendation.ranked, criteria);
   const { offset, limit } = criteria.page;
   const page = rows.slice(offset, offset + limit);
-  const now = options.now ?? new Date();
   const { minScore, ...filters } = criteria.filters;
 
   return {
@@ -220,7 +221,7 @@ export function rankHomes(
     },
     results: page.map((row, i) => rankedHome(row, offset + i + 1, criteria, now)),
     nextOffset: offset + limit < rows.length ? offset + limit : null,
-    relaxationHints: rows.length === 0 && recommendation.available.length > 0 ? hintsFor(context, recommendation, criteria) : [],
+    relaxationHints: rows.length === 0 && recommendation.available.length > 0 ? hintsFor(context, recommendation, criteria, now) : [],
     warnings: decoded.warnings,
   };
 }
@@ -233,11 +234,11 @@ const isEmpty = (value: unknown) =>
  * hint is counted through the later cuts too, so applying it really does
  * rank that many homes; hints that would still rank none are left out.
  */
-function hintsFor(context: RecommendationContext, recommendation: Recommendation, criteria: Criteria): RequestHint[] {
+function hintsFor(context: RecommendationContext, recommendation: Recommendation, criteria: Criteria, now: Date): RequestHint[] {
   const hints: RequestHint[] = [];
   for (const hint of recommendation.relaxationHints) {
     const relaxed: Criteria = { ...criteria, filters: { ...criteria.filters, ...hint.patch } };
-    const count = finalRows(run(context, relaxed, { hints: false }).ranked, relaxed).length;
+    const count = finalRows(run(context, relaxed, now, { hints: false }).ranked, relaxed).length;
     if (count === 0) continue;
     hints.push({
       id: hint.id,
@@ -338,9 +339,10 @@ export function explainHome(
   options: { now?: Date } = {},
 ): HomeExplanation | null {
   const criteria: Criteria = { ...decoded.criteria, view: "full" };
-  const recommendation = run(context, criteria);
+  const now = options.now ?? new Date();
+  const recommendation = run(context, criteria, now);
   const rows = finalRows(recommendation.ranked, criteria);
-  return explainIn(context, recommendation, rows, criteria, key, options.now ?? new Date())?.explanation ?? null;
+  return explainIn(context, recommendation, rows, criteria, key, now)?.explanation ?? null;
 }
 
 function explainIn(
@@ -354,7 +356,7 @@ function explainIn(
   const listing = findHome(recommendation.available, key, context.listings);
   if (!listing) return null;
   const position = rows.findIndex((row) => row.listing === listing);
-  const row: ScoredRow = rows[position] ?? { listing, score: scoreListing(listing, criteria.config) };
+  const row: ScoredRow = rows[position] ?? { listing, score: scoreListing(listing, criteria.config, now) };
   const rank = position >= 0 ? position + 1 : null;
   return { explanation: { home: rankedHome(row, rank, criteria, now), ranked: rank != null, rankAmongRanked: rank }, row };
 }
@@ -375,9 +377,9 @@ export function compareHomes(
   options: { now?: Date } = {},
 ): HomeComparison {
   const criteria: Criteria = { ...decoded.criteria, view: "full" };
-  const recommendation = run(context, criteria);
-  const rows = finalRows(recommendation.ranked, criteria);
   const now = options.now ?? new Date();
+  const recommendation = run(context, criteria, now);
+  const rows = finalRows(recommendation.ranked, criteria);
   const found = keys.slice(0, MAX_COMPARE_HOMES).map((key) => ({ key, result: explainIn(context, recommendation, rows, criteria, key, now) }));
   return {
     homes: found.map(({ key, result }) => result?.explanation ?? { key, missing: true as const }),

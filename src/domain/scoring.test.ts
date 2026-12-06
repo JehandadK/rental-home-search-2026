@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, type ScoringConfig } from "./scoringConfig";
 import type { EnrichedListing, Proximity } from "./types";
-import { higherIsBetter, lowerIsBetter, scoreCoverage, scoreListing, sharedGaps, walkScore } from "./scoring";
+import { higherIsBetter, japanYear, lowerIsBetter, scoreCoverage, scoreListing, sharedGaps, walkScore } from "./scoring";
+import { monthlyOutlay } from "./moveInCost";
 
 // Walk minutes are recomputed from distM at scoring time, so encode distM such
 // that the default knobs (80 m/min, 1.3 detour) reproduce the intended minutes.
@@ -299,5 +300,69 @@ describe("scoreCoverage", () => {
     const coverage = scoreCoverage(scoreListing(makeListing({ sizeM2: null }), config));
     expect(coverage.missing).not.toContain("size");
     expect(coverage.missing).not.toContain("petAllowed");
+  });
+});
+
+describe("the rent criterion scores the displayed monthly total", () => {
+  const part = (listing: EnrichedListing, config: ScoringConfig, key: "rent" | "rentPerM2") =>
+    scoreListing(listing, config).parts.find((p) => p.key === key)!;
+  const withCar = { ...DEFAULT_CONFIG, includeParking: true };
+  const park = (available: boolean, monthlyYen: number | null): EnrichedListing =>
+    makeListing({ parking: { available, monthlyYen, location: null, distanceM: null, raw: "x" } });
+
+  it("adds the recurring extras the ad lists outside rent", () => {
+    const listing = makeListing({ costs: { monthlyExtrasYen: 2_000 } });
+    expect(part(listing, DEFAULT_CONFIG, "rent").value).toBe(monthlyOutlay(listing, false));
+    expect(part(listing, DEFAULT_CONFIG, "rent").value).toBe(102_000);
+    expect(part(listing, DEFAULT_CONFIG, "rent").detail).toBe("¥100,000 rent + ¥2,000 monthly extras");
+    expect(part(makeListing({}), DEFAULT_CONFIG, "rent").detail).toBeUndefined();
+  });
+
+  it("never scores an unstated parking price as free", () => {
+    const stated = part(park(true, 8_000), withCar, "rent");
+    expect(stated.value).toBe(108_000);
+    for (const silent of [makeListing({}), park(true, null), park(false, null)]) {
+      const assumed = part(silent, withCar, "rent");
+      expect(assumed.value).toBe(100_000 + DEFAULT_CONFIG.parkingIfUnstatedYen);
+      expect(assumed.score!).toBeLessThanOrEqual(stated.score!);
+      expect(assumed.detail).toContain("parking assumed (price not stated)");
+    }
+    expect(part(park(true, 0), withCar, "rent").value).toBe(100_000);
+    expect(part(park(true, 0), withCar, "rent").detail).toBe("¥100,000 rent + free parking");
+  });
+
+  it("follows the configured assumption, and ignores parking without a car", () => {
+    expect(part(makeListing({}), { ...withCar, parkingIfUnstatedYen: 20_000 }, "rent").value).toBe(120_000);
+    expect(part(park(true, 8_000), DEFAULT_CONFIG, "rent").value).toBe(100_000);
+  });
+
+  it("keeps parking out of rent per ㎡, so a small flat is not made dear by its car space", () => {
+    const small = makeListing({ sizeM2: 25, parking: { available: true, monthlyYen: 10_000, location: null, distanceM: null, raw: "x" } });
+    expect(part(small, withCar, "rentPerM2").value).toBe(4_000);
+    expect(part(small, withCar, "rentPerM2").value).toBe(part(small, DEFAULT_CONFIG, "rentPerM2").value);
+    // Recurring extras are part of what the room costs.
+    expect(part(makeListing({ sizeM2: 50, costs: { monthlyExtrasYen: 5_000 } }), withCar, "rentPerM2").value).toBe(2_100);
+  });
+});
+
+describe("degenerate anchors and the clock", () => {
+  it("makes a step, not NaN, when the two anchors coincide", () => {
+    expect(lowerIsBetter(50_000, 50_000, 50_000)).toBe(100);
+    expect(lowerIsBetter(50_001, 50_000, 50_000)).toBe(0);
+    expect(higherIsBetter(70, 70, 70)).toBe(100);
+    expect(higherIsBetter(69, 70, 70)).toBe(0);
+    const config = { ...DEFAULT_CONFIG, rentFullScoreBelow: 100_000, rentZeroScoreAbove: 100_000, sizeFullScoreAbove: 50, sizeZeroScoreBelow: 50 };
+    const score = scoreListing(baseListing, config);
+    expect(Number.isNaN(score.total)).toBe(false);
+    expect(score.parts.find((p) => p.key === "rent")?.score).toBe(100);
+  });
+
+  it("counts building age from the clock it is given, in Japan's year", () => {
+    const age = (now: string) => scoreListing(baseListing, DEFAULT_CONFIG, new Date(now)).parts.find((p) => p.key === "yearBuilt")?.value;
+    expect(age("2026-06-01T00:00:00Z")).toBe(26);
+    expect(age("2030-06-01T00:00:00Z")).toBe(30);
+    // 20:00 UTC on New Year's Eve is already 05:00 on 1 January in Japan.
+    expect(japanYear(new Date("2026-12-31T20:00:00Z"))).toBe(2027);
+    expect(japanYear(new Date("2026-12-31T14:00:00Z"))).toBe(2026);
   });
 });
