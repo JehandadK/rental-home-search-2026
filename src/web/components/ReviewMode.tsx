@@ -42,6 +42,7 @@ import { isUrListing, sourceLabel } from "../../domain/ur";
 import type { CostBasis } from "./ListingTable";
 import { PhotoGallery } from "./ListingPhoto";
 import { NoteEditor } from "./NoteEditor";
+import { useModalFocus } from "../hooks/useModalFocus";
 import styles from "./ReviewMode.module.css";
 
 export interface ReviewModeProps {
@@ -138,15 +139,14 @@ export function ReviewMode({
   const dialog = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
 
-  // A modal: the page behind stays put, and focus comes in and goes back.
+  // A modal: the page behind stays put and out of reach of Tab and screen
+  // readers, and focus comes in, stays in, and goes back.
+  useModalFocus(dialog);
   useEffect(() => {
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    dialog.current?.focus();
     return () => {
       document.body.style.overflow = overflow;
-      before?.focus?.();
     };
   }, []);
 

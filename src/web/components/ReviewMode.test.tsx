@@ -43,6 +43,21 @@ const home = (id: string, name: string, over: Partial<EnrichedListing> = {}): Sc
 
 const rows = [home("a", "Alpha House"), home("b", "Bravo Court"), home("c", "Charlie Heights")];
 
+const renderProps = (over: Partial<ReviewModeProps> = {}): ReviewModeProps => ({
+  title: "New homes",
+  rows,
+  marks: {},
+  onSetMark: vi.fn(),
+  notes: {},
+  onSetNote: vi.fn(),
+  costBasis: DEFAULT_CONFIG,
+  market: new Map(),
+  newWithinDays: 14,
+  onLocate: vi.fn(),
+  onClose: vi.fn(),
+  ...over,
+});
+
 const renderReview = (over: Partial<ReviewModeProps> = {}) => {
   const props: ReviewModeProps = {
     title: "New homes",
@@ -217,3 +232,47 @@ describe("ReviewMode", () => {
     expect(shown()).toBe("Alpha House");
   });
 });
+
+describe("ReviewMode as a modal", () => {
+  it("makes the page behind it inert while open, and restores it and the focus on close", () => {
+    const page = document.createElement("main");
+    const opener = document.createElement("button");
+    page.append(opener);
+    const alreadyInert = document.createElement("aside");
+    alreadyInert.setAttribute("inert", "");
+    document.body.append(page, alreadyInert);
+    opener.focus();
+
+    const { unmount } = render(<ReviewMode {...renderProps()} />);
+    expect(page.hasAttribute("inert")).toBe(true);
+    expect(screen.getByRole("dialog", { name: "New homes" }).closest("[inert]")).toBeNull();
+
+    unmount();
+    expect(page.hasAttribute("inert")).toBe(false);
+    // What was inert for its own reasons is left as it was.
+    expect(alreadyInert.hasAttribute("inert")).toBe(true);
+    expect(document.activeElement).toBe(opener);
+    page.remove();
+    alreadyInert.remove();
+  });
+
+  it("keeps Tab inside the dialog", () => {
+    render(<ReviewMode {...renderProps()} />);
+    const dialog = screen.getByRole("dialog", { name: "New homes" });
+    const first = screen.getByRole("button", { name: "Close review" });
+    const last = screen.getByRole("button", { name: /Skip/ });
+
+    last.focus();
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(document.activeElement).toBe(first);
+
+    fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+
+    // From the dialog itself (where the focus starts), Shift+Tab goes to the end, not out.
+    dialog.focus();
+    fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+  });
+});
+
