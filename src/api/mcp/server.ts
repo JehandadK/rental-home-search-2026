@@ -25,7 +25,7 @@ import {
 import { MAX_PAGE_LIMIT } from "../../domain/recommend/criteriaSchema";
 import { requestJsonSchema } from "../../domain/recommend/jsonSchema";
 import { MAX_COMPARE_HOMES } from "../../domain/recommend/rankHomes";
-import { ApiError, badRequest, type ApiService } from "../service";
+import { ApiError, badRequest, PLACE_CATEGORY_HINT, type ApiService } from "../service";
 
 export const MCP_SERVER_NAME = "rental-recommendations";
 
@@ -67,12 +67,13 @@ function tools(): Tool[] {
       name: "find_places",
       title: "Find places",
       description:
-        "Look up place ids for the places.* fields of rank_homes: private schools (poi), mosques, stations, bus stops, childcare and elementary schools. " +
+        "Look up place ids for the places.* fields of rank_homes: private schools (poi), mosques, car auctions, shops, stations, bus stops, childcare and " +
+        "elementary schools; rail stations and UR estates can be looked up too. " +
         "Search by name, by category, and nearest first from a point.",
       inputSchema: {
         type: "object",
         properties: {
-          category: { type: "string", description: "poi, mosque, station, busStop, childcare, school, railStation, urDanchi" },
+          category: { type: "string", description: PLACE_CATEGORY_HINT },
           q: { type: "string", description: "Part of the name, case- and width-insensitive" },
           near: {
             type: "object",

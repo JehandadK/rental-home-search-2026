@@ -3,6 +3,7 @@
  * server (and later the MCP server) call these handlers; each returns a JSON
  * body or throws an ApiError, which a transport turns into its own error form.
  */
+import { CATEGORY_LABELS } from "../domain/places";
 import { BUILT_IN_PRESETS } from "../domain/weightPresets";
 import { describeCriteria, findPlaces } from "../domain/recommend/describe";
 import { compareHomes, explainHome, MAX_COMPARE_HOMES, rankHomes } from "../domain/recommend/rankHomes";
@@ -10,6 +11,15 @@ import { decodeQuery, decodeRequest, type DecodeResult, type FieldError } from "
 import type { Snapshot, SnapshotSource } from "./snapshot";
 
 export const API_VERSION = "1";
+
+/**
+ * The place categories the catalogue knows, for the hints in the OpenAPI
+ * document and the MCP tool list, so the two cannot disagree. Categories are
+ * data: a request is checked against the ones the loaded snapshot has, which
+ * `GET /criteria` lists.
+ */
+export const PLACE_CATEGORIES: readonly string[] = Object.keys(CATEGORY_LABELS);
+export const PLACE_CATEGORY_HINT = `One of: ${PLACE_CATEGORIES.join(", ")}`;
 
 /** A failure with an HTTP status and, for bad requests, the fields to fix. */
 export class ApiError extends Error {

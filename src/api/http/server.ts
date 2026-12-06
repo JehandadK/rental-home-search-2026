@@ -18,11 +18,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { handleMcpHttp } from "../mcp/http";
 import { ApiError, badRequest, type ApiService } from "../service";
 import { DOCS_CSP, DOCS_PAGE, type DocsAsset } from "./docs";
+import { DEFAULT_MAX_BODY_BYTES, DEFAULT_RATE_LIMIT_PER_MINUTE } from "./limits";
 import { openApiDocument } from "./openapi";
 
+export { DEFAULT_MAX_BODY_BYTES, DEFAULT_RATE_LIMIT_PER_MINUTE };
 export const BASE = "/v1";
-export const DEFAULT_MAX_BODY_BYTES = 64 * 1024;
-export const DEFAULT_RATE_LIMIT_PER_MINUTE = 120;
 export const DEFAULT_UNREAD_BODY_GRACE_MS = 2_000;
 
 export interface ServerConfig {

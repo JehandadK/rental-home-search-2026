@@ -6,7 +6,8 @@ import { requestJsonSchema } from "../../domain/recommend/jsonSchema";
 import { createRecommendationContext } from "../../domain/recommend/rankHomes";
 import type { EnrichedListing } from "../../domain/types";
 import { loadCurrentReferenceModel } from "../../storage/json/currentReference.contract";
-import { createApiService, type ApiService } from "../service";
+import { openApiDocument } from "../http/openapi";
+import { createApiService, PLACE_CATEGORIES, PLACE_CATEGORY_HINT, type ApiService } from "../service";
 import { staticSnapshotSource, type Snapshot, type SnapshotSource } from "../snapshot";
 import { createMcpServer, INSTRUCTIONS, MCP_SERVER_NAME } from "./server";
 
@@ -56,6 +57,15 @@ describe("MCP server", () => {
       expect(tool.description!.length, tool.name).toBeGreaterThan(40);
       expect(tool.annotations, tool.name).toMatchObject({ readOnlyHint: true, destructiveHint: false, openWorldHint: false });
     }
+  });
+
+  it("names the same place categories as the OpenAPI document", async () => {
+    const { tools } = await (await connect()).listTools();
+    const category = (tools.find((tool) => tool.name === "find_places")!.inputSchema.properties as Record<string, { description: string }>).category;
+    expect(category.description).toBe(PLACE_CATEGORY_HINT);
+    const parameters = (openApiDocument() as any).paths["/places"].get.parameters as { name: string; description: string }[];
+    expect(parameters.find((parameter) => parameter.name === "category")!.description).toContain(PLACE_CATEGORY_HINT);
+    for (const name of PLACE_CATEGORIES) expect(PLACE_CATEGORY_HINT).toContain(name);
   });
 
   it("takes rank_homes input in the generated request schema, every field included", async () => {

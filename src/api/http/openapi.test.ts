@@ -6,7 +6,7 @@ import { createRecommendationContext } from "../../domain/recommend/rankHomes";
 import { decodeRequest } from "../../domain/recommend/request";
 import { unpackListings, type WebPayload } from "../../domain/webPayload";
 import { loadCurrentReferenceModel } from "../../storage/json/currentReference.contract";
-import { createApiService } from "../service";
+import { createApiService, PLACE_CATEGORIES } from "../service";
 import { staticSnapshotSource, type Snapshot } from "../snapshot";
 import { EXPLAIN_EXAMPLE, openApiDocument, REQUEST_EXAMPLES } from "./openapi";
 
@@ -99,6 +99,30 @@ describe("the OpenAPI document", () => {
       }
     }
     expect(decodeRequest(EXPLAIN_EXAMPLE, snapshot.context.decode).ok).toBe(true);
+  });
+
+  it("documents the errors any request can get, the body errors on every body, and the data errors on every data endpoint", () => {
+    for (const [path, item] of Object.entries(doc.paths as Record<string, Record<string, Schema>>)) {
+      for (const [method, operation] of Object.entries(item)) {
+        const documented = Object.keys(operation.responses);
+        const expected = [
+          "403", "405", "421", "500",
+          ...(operation.requestBody ? ["413", "415"] : []),
+          ...(path === "/" || path === "/health" ? [] : ["400", "429", "503"]),
+        ];
+        expect(documented, `${method} ${path}`).toEqual(expect.arrayContaining(expected));
+      }
+    }
+    expect(Object.keys(doc.paths["/mcp"].post.responses)).toContain("504");
+    // An MCP 400 is a JSON-RPC error, not a problem.
+    expect(doc.paths["/mcp"].post.responses["400"].content["application/json"]).toBeDefined();
+  });
+
+  it("names the place categories the catalogue knows, which cover every category in the data", () => {
+    const hint = doc.paths["/places"].get.parameters.find((parameter: Schema) => parameter.name === "category").description as string;
+    for (const category of PLACE_CATEGORIES) expect(hint, category).toContain(category);
+    for (const category of snapshot.context.catalog.categories) expect(PLACE_CATEGORIES, category).toContain(category);
+    expect(PLACE_CATEGORIES).toHaveLength(10);
   });
 
   it("documents no security scheme: the API has no auth layer yet", () => {
