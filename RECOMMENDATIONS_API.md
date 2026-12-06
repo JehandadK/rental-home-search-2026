@@ -350,7 +350,7 @@ requests addressed to localhost from a loopback address, and nothing else.
   headers, 15 s for the whole request).
 - **Request cost.** There is no timeout on *answering*: ranking is synchronous, so no
   timer can fire while it runs, and nothing shorter than a worker thread could stop it.
-  The cost is bounded instead. One ranking of the 6,173 published homes takes about
+  The cost is bounded instead. One ranking of the 7,054 published homes takes about
   225 ms (distances to the chosen places ~80 ms, scoring ~140 ms). An empty result used
   to run the pipeline again for every filter that could be relaxed (410 ms for four
   hints, up to sixteen filters); the hints are now counted in the one pass, each home
