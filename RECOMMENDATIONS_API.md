@@ -53,7 +53,7 @@ src/api/                       new "api" layer (Node; may use domain, data-layer
   config.ts                    flags/env; refuses non-loopback hosts (no auth layer yet)
   snapshot.ts                  load published listings + reference, build the ProximityIndex once, hot-swap on change
   service.ts                   transport-agnostic handlers: describe, findPlaces, recommend, explain, compare
-  http/server.ts               socket-free handler (routes, problems, auth, CORS, limits) + a node:http adapter
+  http/server.ts               socket-free handler (routes, problems, loopback guard, CORS, limits) + a node:http adapter
   http/openapi.ts              OpenAPI 3.1: requests generated from criteriaSchema, responses checked by tests
   http/docs.ts                 Swagger UI page and a fixed allowlist of swagger-ui-dist assets
   mcp/server.ts                the MCP tools over the same service
@@ -280,11 +280,12 @@ catalogue and presets as resources.
   HTTP with the SDK's web-standard transport, so it fits the socket-free handler.
   Stateless: each request gets its own MCP server over the shared snapshot and a JSON
   answer, with no session id and no SSE stream (GET and DELETE answer 405). It is a
-  data endpoint, so the rate limit, 64 kB body cap and loopback Host
-  check apply. One JSON-RPC message per request: batches (dropped from MCP in
+  data endpoint, so the rate limit, 64 kB body cap and the loopback Host and
+  client-address checks apply. One JSON-RPC message per request: batches (dropped from MCP in
   2025-06-18) let one rate-limited request ask for ~100× the work, and a batch holding
   a request and its own cancel never answered, holding the connection; they get a
-  JSON-RPC -32600. Every request also has a 10 s limit (504). Tested with the SDK's
+  JSON-RPC -32600. A request the MCP transport never answers gets a 504 after 10 s; that
+  limit cannot stop a ranking, which is synchronous (see "Request cost" below). Tested with the SDK's
   HTTP client both in memory and against the live server. The stdio server
   (`scripts/mcp.ts`, `.mcp.json`) and a `dist/mcp/` package were removed: HTTP is
   the one way in, so an agent needs `npm run api` running.
@@ -302,7 +303,8 @@ claude mcp add --transport http rental-recommendations http://localhost:5173/api
 { "mcpServers": { "rental-recommendations": { "type": "http", "url": "http://127.0.0.1:8787/v1/mcp" } } }
 ```
 
-There is no auth yet, so this works from this machine only.
+There is no auth layer, so this works from this machine only: the API answers
+requests addressed to localhost from a loopback address, and nothing else.
 
 ## Local now, deployable later
 
@@ -318,17 +320,45 @@ There is no auth yet, so this works from this machine only.
   Bearer tokens (`API_TOKENS`) were built and then removed, so that auth can be
   designed collectively later as one layer. Until then the API is localhost-only:
   it refuses to start on any non-loopback host, and answers only requests whose Host
-  names this machine. Anything that reaches it from elsewhere, or a deployment, waits
-  for that layer.
+  names this machine **and** whose connection comes from a loopback address
+  (127.0.0.0/8, ::1, or their IPv4-mapped form). Anything that reaches it from
+  elsewhere, or a deployment, waits for that layer.
+- **The dev server is on the network; the API in it is not (fixed 2026-12-06).**
+  `npm run dev` and `npm run preview` listen on every interface so a phone can open
+  the site. The mounted API used to skip the Host check there (`anyHost`), so any
+  device on the network could call it. That option is gone: the same two checks run
+  wherever the handler is mounted. Another device gets 421 (its Host is the machine's
+  LAN address) or 403 (it names localhost in Host but connects from elsewhere).
+  Vite's own CORS middleware is off (`server.cors: false`, `preview.cors: false`): it
+  ran before the API, answered every `/api` preflight itself and let any localhost
+  page read the API, so `API_CORS_ORIGINS` had no effect in dev. The site is
+  same-origin and needs none.
 - Defaults: bind to `127.0.0.1:8787`, read-only.
 - Config by env: `API_HOST` (loopback only), `API_PORT`, `API_DATA` (a directory or an
   http(s) URL), `API_CORS_ORIGINS`, `API_RATE_LIMIT`.
-- Request body cap (64 kB), `limit` ≤ 100, a per-address rate limit, and a timeout on
-  each request.
+- Request body cap (64 kB, also for a chunked body with no Content-Length: the answer
+  is 413, the rest is discarded for 2 s and the connection then closed), `limit` ≤ 100,
+  a per-address rate limit, and timeouts on *receiving* a request (10 s for the
+  headers, 15 s for the whole request).
+- **Request cost.** There is no timeout on *answering*: ranking is synchronous, so no
+  timer can fire while it runs, and nothing shorter than a worker thread could stop it.
+  The cost is bounded instead. One ranking of the 6,173 published homes takes about
+  225 ms (distances to the chosen places ~80 ms, scoring ~140 ms). An empty result used
+  to run the pipeline again for every filter that could be relaxed (410 ms for four
+  hints, up to sixteen filters); the hints are now counted in the one pass, each home
+  scored at most once, so the worst request costs about one ranking (100–300 ms
+  measured). The last four pipeline results per data revision are kept for a minute
+  (keyed on the canonical request without page and view), so paging, `explain` and
+  `compare` under the same criteria do not rank again. The 10 s limit in `mcp/http.ts`
+  covers only a transport that never answers.
+- CORS: `API_CORS_ORIGINS` origins may send `Content-Type`, `Accept`,
+  `Mcp-Protocol-Version`, `Mcp-Session-Id` and `Last-Event-ID`, and may read
+  `Retry-After`, `Allow` and `Mcp-Session-Id`.
 - Stateless and read-only, so it scales horizontally and caches safely. A deployment
   is just "run `npm run api` with env + the published data".
 - Only requests whose Host names this machine are answered (421 otherwise), so a web
-  page cannot reach the local API by rebinding its own domain.
+  page cannot reach the local API by rebinding its own domain; and only from a
+  loopback client address (403 otherwise).
 - The rate limit keys clients by IPv4 address or IPv6 /64, in a capped table.
 - Accepted trade-off: at most 256 connections, so 256 slow clients can hold every slot
   for ~10 s at a time. A public deployment should sit behind a proxy that limits

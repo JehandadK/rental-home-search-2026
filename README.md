@@ -207,8 +207,11 @@ claude mcp add --transport http rental-recommendations http://localhost:5173/api
 | `API_RATE_LIMIT` | `120` | Data requests per client per minute |
 
 The API is for testing on this machine: it has no auth layer yet, so it answers only
-requests addressed to localhost. Other devices reaching `npm run dev` over the
-network see the site but get 421 from the API.
+requests addressed to localhost that come from this machine. `npm run dev` and
+`npm run preview` listen on the network so a phone can open the site, but the API
+inside them keeps that guard: another device gets 421 from `/api` (403 if it names
+localhost in `Host`), and `API_CORS_ORIGINS` decides which browser origins may call
+it there too.
 Deploying it, or opening it to other teams, may need Mercari's internal External
 Service Review first; it calls no outside service itself.
 

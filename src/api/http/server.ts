@@ -1,7 +1,10 @@
 /**
  * The HTTP transport: routes, JSON bodies, RFC 9457 problems, docs, and the
  * guards a server needs (localhost only, CORS, body limits, a rate limit,
- * timeouts). There is no auth layer yet, so it answers this machine only. Read-only: every handler is in service.ts.
+ * timeouts on receiving a request). There is no auth layer yet, so it answers
+ * this machine only: the request must be addressed to localhost (421) and come
+ * from a loopback address (403), also when the website's dev server, which
+ * listens on the network, mounts it. Read-only: every handler is in service.ts.
  *
  *   GET  /v1                        index with links
  *   GET  /v1/docs                   Swagger UI        GET /v1/openapi.json
@@ -20,15 +23,16 @@ import { openApiDocument } from "./openapi";
 export const BASE = "/v1";
 export const DEFAULT_MAX_BODY_BYTES = 64 * 1024;
 export const DEFAULT_RATE_LIMIT_PER_MINUTE = 120;
+export const DEFAULT_UNREAD_BODY_GRACE_MS = 2_000;
 
 export interface ServerConfig {
   service: ApiService;
   docs: ReadonlyMap<string, DocsAsset>;
   /** Origins allowed to call from a browser; "*" for any. Empty = same-origin only. */
   corsOrigins?: readonly string[];
-  /** Skip the loopback Host check when mounted in the website's dev/preview server. Default: false. */
-  anyHost?: boolean;
   maxBodyBytes?: number;
+  /** How long to keep discarding a body that was refused before the connection is closed. */
+  unreadBodyGraceMs?: number;
   /** Data requests per client per minute; 0 = unlimited. */
   rateLimitPerMinute?: number;
   /**
@@ -62,6 +66,7 @@ export interface ApiRequest {
   /** Path and query, e.g. "/v1/rankings?preset=commuter". */
   url: string;
   headers: Readonly<Record<string, string | undefined>>;
+  /** The address the connection comes from; a request without one is refused. */
   remoteAddress?: string;
   /** The raw body; rejects with a 413 ApiError past `maxBytes`. */
   body(maxBytes: number): Promise<Buffer>;
@@ -141,7 +146,12 @@ export function createApiHandler(config: ServerConfig): (request: ApiRequest) =>
   const corsHeaders = (request: ApiRequest): Record<string, string> => {
     const origin = request.headers.origin;
     if (!origin || !(corsOrigins.has("*") || corsOrigins.has(origin))) return {};
-    return { "Access-Control-Allow-Origin": corsOrigins.has("*") ? "*" : origin, Vary: "Origin" };
+    return {
+      "Access-Control-Allow-Origin": corsOrigins.has("*") ? "*" : origin,
+      // Without these a browser hides when to retry (429, 503) and which methods a path takes (405).
+      "Access-Control-Expose-Headers": CORS_EXPOSED_HEADERS,
+      Vary: "Origin",
+    };
   };
 
   return async (request) => {
@@ -155,13 +165,17 @@ export function createApiHandler(config: ServerConfig): (request: ApiRequest) =>
       } catch {
         throw badRequest("Malformed request target");
       }
-      // Standalone API: reject foreign Hosts against DNS rebinding; dev/preview opts out.
-      if (!config.anyHost && !isLoopbackHost(request.headers.host)) {
+      // Reject foreign Hosts against DNS rebinding: a page on another domain that resolves to 127.0.0.1.
+      if (!isLoopbackHost(request.headers.host)) {
         throw new ApiError(421, "Misdirected request", "This API only answers requests addressed to localhost");
+      }
+      // No auth layer yet, so only this machine may ask, even when the server around the API listens on the network.
+      if (!isLoopbackAddress(request.remoteAddress)) {
+        throw new ApiError(403, "Forbidden", "This API only answers requests from this machine");
       }
       if (request.method === "OPTIONS") {
         reply = cors["Access-Control-Allow-Origin"]
-          ? { status: 204, headers: { "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Access-Control-Max-Age": "600" } }
+          ? { status: 204, headers: { "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS", "Access-Control-Allow-Headers": CORS_ALLOWED_HEADERS, "Access-Control-Max-Age": "600" } }
           : { status: 204 };
       } else {
         const matching = routes.filter((route) => route.pattern.test(url.pathname));
@@ -202,6 +216,14 @@ export function createNodeListener(config: ServerConfig): (request: IncomingMess
       .then(({ status, headers, body }) => {
         response.writeHead(status, headers);
         response.end(body);
+        if (request.complete) return;
+        // Answered without reading the whole body (it was over the limit, or the request was refused first).
+        // Closing at once can reset the connection under a client still sending, which then never sees the
+        // answer; so discard what arrives for a moment, and close only on a client that keeps sending.
+        request.resume();
+        const timer = setTimeout(() => request.socket.destroy(), config.unreadBodyGraceMs ?? DEFAULT_UNREAD_BODY_GRACE_MS);
+        timer.unref();
+        request.once("end", () => clearTimeout(timer)).once("close", () => clearTimeout(timer));
       });
   };
 }
@@ -248,6 +270,24 @@ export function isLoopbackHost(host: string | undefined): boolean {
 }
 
 /**
+ * True when a connection comes from this machine: 127.0.0.0/8, ::1, or the
+ * IPv4-mapped form a dual-stack socket reports (::ffff:127.0.0.1, also written
+ * ::ffff:7f00:1). Anything else, and a missing address, is not.
+ */
+export function isLoopbackAddress(address: string | undefined): boolean {
+  if (!address) return false;
+  const plain = address.toLowerCase().split("%")[0];
+  const mapped = /^::ffff:(.+)$/.exec(plain)?.[1];
+  if (mapped !== undefined) return /^127(?:\.\d{1,3}){3}$/.test(mapped) || /^7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(mapped);
+  return /^127(?:\.\d{1,3}){3}$/.test(plain) || plain === "::1" || /^(?:0{1,4}:){7}0{0,3}1$/.test(plain);
+}
+
+/** Request headers a browser may send: JSON bodies, and what an MCP client adds to them. */
+export const CORS_ALLOWED_HEADERS = "Content-Type, Accept, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID";
+/** Response headers a browser may read. */
+export const CORS_EXPOSED_HEADERS = "Retry-After, Allow, Mcp-Session-Id";
+
+/**
  * The rate-limit key for a client: its IPv4 address, or its
  * IPv6 /64 (one subscriber's whole allocation), so rotating addresses inside
  * a /64 does not buy a fresh window.
@@ -272,17 +312,24 @@ function fromNode(request: IncomingMessage): ApiRequest {
     url: request.url ?? "/",
     headers,
     remoteAddress: request.socket.remoteAddress,
-    body: async (maxBytes) => {
-      if (Number(headers["content-length"] ?? 0) > maxBytes) throw tooLarge(maxBytes);
+    body: (maxBytes) => new Promise<Buffer>((resolve, reject) => {
+      if (Number(headers["content-length"] ?? 0) > maxBytes) return reject(tooLarge(maxBytes));
       const chunks: Buffer[] = [];
       let size = 0;
-      for await (const chunk of request) {
-        size += (chunk as Buffer).length;
-        if (size > maxBytes) throw tooLarge(maxBytes);
-        chunks.push(chunk as Buffer);
-      }
-      return Buffer.concat(chunks);
-    },
+      const onData = (chunk: Buffer) => {
+        size += chunk.length;
+        if (size <= maxBytes) return void chunks.push(chunk);
+        // A body with no Content-Length (chunked) is only known to be too long once it is. Stop keeping it,
+        // but leave the stream alone: destroying it here (as leaving a `for await` does) can reset the
+        // connection before the 413 is written. The listener discards the rest after the answer.
+        stop();
+        reject(tooLarge(maxBytes));
+      };
+      const onEnd = () => { stop(); resolve(Buffer.concat(chunks)); };
+      const onError = (error: Error) => { stop(); reject(error); };
+      const stop = () => { request.off("data", onData).off("end", onEnd).off("error", onError).pause(); };
+      request.on("data", onData).on("end", onEnd).on("error", onError);
+    }),
   };
 }
 

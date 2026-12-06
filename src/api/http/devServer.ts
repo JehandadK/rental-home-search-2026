@@ -7,6 +7,10 @@
  * the background so the site never waits for it; until then the API answers
  * 503. Settings come from the same API_* variables as `npm run api` (CORS,
  * rate limit, data); the host and port are the dev server's.
+ *
+ * The dev server listens on the network so a phone can open the site. The API
+ * has no auth layer, so it keeps its own guard: it answers only requests
+ * addressed to localhost that come from this machine (421 / 403 otherwise).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { parseApiConfig } from "../config";
@@ -46,7 +50,8 @@ export async function createDevApi(options: {
     corsOrigins: config.corsOrigins,
     rateLimitPerMinute: config.rateLimitPerMinute,
     mountPath: DEV_MOUNT_PATH,
-    anyHost: true,
+    // Failures only: the dev server's console is not an access log.
+    log: (line) => { if (/^(?:error|unhandled|tool) /.test(line)) log(line); },
   });
   return { handle: listener, close: () => source.close() };
 }

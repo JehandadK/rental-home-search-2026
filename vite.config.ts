@@ -50,7 +50,12 @@ export default defineConfig({
   // Relative URLs everywhere, so the built site works from any sub-path
   // (e.g. https://example.com/rentals/) with no rebuild.
   base: "./",
-  // Reachable from other devices on the network, for `npm run dev` and `npm run preview` alike.
-  server: { port: 5173, host: true },
-  preview: { host: true },
+  // Reachable from other devices on the network, for `npm run dev` and `npm run preview` alike:
+  // the site, that is. The API mounted at /api answers this machine only (src/api/http/server.ts).
+  //
+  // No CORS from Vite: its middleware runs before the API's and would answer every preflight under
+  // /api itself (and let any localhost page read the API), so API_CORS_ORIGINS had no effect. The
+  // site is same-origin and needs none; the API sends its own headers for the origins it is given.
+  server: { port: 5173, host: true, cors: false },
+  preview: { host: true, cors: false },
 });

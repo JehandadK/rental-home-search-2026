@@ -9,8 +9,12 @@
  *
  * One JSON-RPC message per request: batches (dropped from MCP in 2025-06-18)
  * would multiply the work a rate-limited request can ask for, and a batch
- * holding a request and its own cancel never answers. Every request also has
- * a time limit, so nothing can hold a connection open.
+ * holding a request and its own cancel never answers.
+ *
+ * The time limit covers a transport that never answers (such a batch, were
+ * one let through). It cannot interrupt a tool: ranking is synchronous, so the
+ * timer only fires once the ranking has returned. What bounds a request is
+ * the work it can ask for (one ranking; see rankHomes.ts).
  */
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import type { ApiService } from "../service";
@@ -30,6 +34,7 @@ export interface McpHttpResponse {
   body: string;
 }
 
+/** How long to wait for the transport's answer; not a limit on a tool's own (synchronous) work. */
 export const MCP_REQUEST_TIMEOUT_MS = 10_000;
 
 const jsonRpcError = (status: number, code: number, message: string): McpHttpResponse => ({
