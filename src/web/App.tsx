@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SCORE_PARAMETERS, travelSpeed, type ScoringConfig } from "../domain/scoringConfig";
 import { scoreListing } from "../domain/scoring";
 import { diagnoseAll } from "../domain/diagnostics";
-import { activeFilterCount } from "../domain/filters";
+import { activeFilterCount, REACH_CAPS, type ListingFilters } from "../domain/filters";
 import type { RelaxationHint } from "../domain/filterRelaxation";
 import { lifecycleCounts } from "../domain/lifecycle";
 import { isUrListing } from "../domain/ur";
@@ -50,26 +50,35 @@ import { toCsv, toMarkdown } from "./lib/export";
 import type { ScoredRow } from "../domain/scoring";
 import { AddListingForm } from "./components/AddListingForm";
 import { ComparePanel } from "./components/ComparePanel";
-import { DuplicateReview } from "./components/DuplicateReview";
 import { FilterPanel } from "./components/FilterPanel";
 import { buildAgencyGazetteer } from "../domain/agencyNames";
 import { ListingTable } from "./components/ListingTable";
-import { MapView } from "./components/MapView";
 import { NoMatches } from "./components/NoMatches";
 import { WeightPanel } from "./components/WeightPanel";
-import { UrRoomsPage } from "./components/UrRoomsPage";
 import { BriefingBar } from "./components/BriefingBar";
-import { ReviewMode } from "./components/ReviewMode";
 import { BackupPanel } from "./components/BackupPanel";
 import { buildBriefing, decodeSeenDataAt } from "../domain/briefing";
 import { estimateMarketRents, type MarketEstimate } from "../domain/marketRent";
 import type { EnrichedListing } from "../domain/types";
 import { USER_STATE_KEYS } from "./userState/store";
-import { usePersistentState } from "./userState/UserStateContext";
+import { usePersistentState, useSaveFailed } from "./userState/UserStateContext";
+import { useMediaQuery } from "./hooks/useMediaQuery";
+import { createHoverStore } from "./lib/hoverStore";
 import styles from "./App.module.css";
+
+// Not needed to show the ranked homes: each arrives in its own chunk, the map
+// right after the first paint and the overlays when they are first opened.
+const MapView = lazy(() => import("./components/MapView").then((module) => ({ default: module.MapView })));
+const ReviewMode = lazy(() => import("./components/ReviewMode").then((module) => ({ default: module.ReviewMode })));
+const UrRoomsPage = lazy(() => import("./components/UrRoomsPage").then((module) => ({ default: module.UrRoomsPage })));
+const DuplicateReview = lazy(() => import("./components/DuplicateReview").then((module) => ({ default: module.DuplicateReview })));
 
 const NO_HINTS: RelaxationHint[] = [];
 const NO_MARKET: ReadonlyMap<string, MarketEstimate> = new Map();
+/** The width at which the sidebar is a drawer (App.module.css). */
+const DRAWER_QUERY = "(max-width: 900px)";
+/** Filters applied to scored rows; the stage before scoring never reads them. */
+const SCORED_STAGE_FILTERS: ReadonlySet<string> = new Set<keyof ListingFilters>(["minScore", ...REACH_CAPS.map(({ field }) => field)]);
 
 /** The dashboard, over data the WebDataBoundary has already loaded. */
 export function App({ data }: { data: WebData }) {
@@ -104,16 +113,27 @@ export function App({ data }: { data: WebData }) {
   /** On a phone the filters and weights are a drawer over the homes, closed until asked for. */
   const [panelOpen, setPanelOpen] = useState(false);
   const panelCloseRef = useRef<HTMLButtonElement>(null);
-  // An open drawer takes the focus and closes on Escape, like the other overlays.
+  const panelToggleRef = useRef<HTMLButtonElement>(null);
+  /** The sidebar is a drawer only at phone width; this follows a resize or a rotation. */
+  const narrow = useMediaQuery(DRAWER_QUERY);
+  /** The drawer covers the page: everything else is out of reach until it closes. */
+  const drawerOpen = panelOpen && narrow;
+  // An open drawer takes the focus and closes on Escape, like the other
+  // overlays, and hands the focus back to its button when it closes.
   useEffect(() => {
     if (!panelOpen) return;
     panelCloseRef.current?.focus();
+    const toggle = panelToggleRef.current;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented) setPanelOpen(false);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      toggle?.focus();
+    };
   }, [panelOpen]);
+  const saveFailed = useSaveFailed();
 
   /** Each duplicate answer's listings today, and the homes the "same" answers form. */
   const resolvedDuplicates = useMemo(() => resolveDecisions(listings, duplicateDecisions), [listings, duplicateDecisions]);
@@ -161,9 +181,9 @@ export function App({ data }: { data: WebData }) {
   );
 
   /**
-   * Full listing × place distance matrix, built once per listing set. Every
-   * reference place is measured, so changing which places count is a cheap
-   * in-memory reduction rather than a pipeline re-run.
+   * The nearest-place index, built once per listing set. It measures nothing
+   * until asked, so building it costs the first render next to nothing, and
+   * changing which places count is a lookup rather than a pipeline re-run.
    */
   const index = useMemo(() => buildProximityIndex(listings, catalog), [listings, catalog]);
 
@@ -214,10 +234,35 @@ export function App({ data }: { data: WebData }) {
    * paint, so loading the dashboard never waits for it.
    */
   const [duplicatePairs, setDuplicatePairs] = useState<PossibleDuplicate[] | null>(null);
+  /**
+   * What went wrong in the work done after the first paint. It runs in a
+   * timer, where an exception never reaches the render error boundary: left
+   * alone, the duplicates count and the market column would just stay empty.
+   */
+  const [backgroundFailures, setBackgroundFailures] = useState<Readonly<Record<string, string>>>({});
+  const reportBackground = useCallback((task: string, error: unknown | null) => {
+    if (error != null) console.error(`${task} failed`, error);
+    setBackgroundFailures((current) => {
+      if (error == null) {
+        if (!(task in current)) return current;
+        const { [task]: _cleared, ...rest } = current;
+        return rest;
+      }
+      return { ...current, [task]: error instanceof Error ? error.message : String(error) };
+    });
+  }, []);
   useEffect(() => {
-    const timer = setTimeout(() => setDuplicatePairs(findPossibleDuplicates(listings)), 0);
+    const timer = setTimeout(() => {
+      try {
+        setDuplicatePairs(findPossibleDuplicates(listings));
+        reportBackground("Finding possible duplicates", null);
+      } catch (error) {
+        setDuplicatePairs([]);
+        reportBackground("Finding possible duplicates", error);
+      }
+    }, 0);
     return () => clearTimeout(timer);
-  }, [listings]);
+  }, [listings, reportBackground]);
   /**
    * What similar homes ask, for the "vs market" column and the deal badges.
    * Fitted over every listing held, whatever the filters, and after the first
@@ -230,9 +275,17 @@ export function App({ data }: { data: WebData }) {
    */
   const marketBasis = useMemo(() => mergeConfirmedDuplicates(listings, leadOf), [listings, leadOf]);
   useEffect(() => {
-    const timer = setTimeout(() => setMarket(estimateMarketRents(marketBasis)), 0);
+    const timer = setTimeout(() => {
+      try {
+        setMarket(estimateMarketRents(marketBasis));
+        reportBackground("Estimating market rents", null);
+      } catch (error) {
+        setMarket(NO_MARKET);
+        reportBackground("Estimating market rents", error);
+      }
+    }, 0);
     return () => clearTimeout(timer);
-  }, [marketBasis]);
+  }, [marketBasis, reportBackground]);
   /** Every listing by key before any "same" merge: the review panel shows both sides. */
   const unmergedByKey = useMemo(() => new Map(listings.map((listing) => [listingKey(listing), listing])), [listings]);
   /** Cases still to review: unanswered, and not already one home through other answers. */
@@ -248,11 +301,17 @@ export function App({ data }: { data: WebData }) {
    * The decision-mark filter is applied here too, since the marks are user
    * state kept outside the listing data.
    */
+  /**
+   * The filters as this stage sees them: unchanged while only the minimum
+   * score or a travel-time cap moves. Those cut scored rows (`filtered`
+   * below), so dragging their sliders must not re-filter and re-score.
+   */
+  const candidateFilters = useUnchangedExcept(filters, SCORED_STAGE_FILTERS);
   const candidates = useMemo(
-    () => filterCandidates(available, filters, marks),
+    () => filterCandidates(available, candidateFilters, marks),
     // Marks only affect candidates when the decision filter is active. Without
     // this split, changing one row's mark rescored the entire visible market.
-    [available, filters, filters.markFilter === "all" ? null : marks],
+    [available, candidateFilters, candidateFilters.markFilter === "all" ? null : marks],
   );
   // The map draws the chosen areas (by default every city the listings are in).
   const mapAreas = useMapAreas(reference.cities, listings);
@@ -395,8 +454,12 @@ export function App({ data }: { data: WebData }) {
     update({ ...patch, walkZeroMinutes });
   }, [diagnoses, update, config.walkZeroMinutes]);
 
-  /** The listing currently hovered in either the map or the table (transient). */
-  const [hovered, setHovered] = useState<string | null>(null);
+  /**
+   * The listing currently hovered in either the map or the table (transient).
+   * Kept outside React state: it changes with every row or dot the pointer
+   * crosses, and only the two rows and the map's hover layer need to redraw.
+   */
+  const hover = useMemo(createHoverStore, []);
   /** The selected listing (persistent; links the map and table). */
   const [selected, setSelected] = useState<string | null>(null);
   /** A new object for every locate click, including repeated clicks on one row. */
@@ -454,7 +517,7 @@ export function App({ data }: { data: WebData }) {
 
   return (
     <>
-      <header className={styles.header}>
+      <header className={styles.header} inert={drawerOpen ? true : undefined}>
         <h1>Soka Rental Scorer</h1>
         <span className={styles.subtitle}>
           草加市・越谷市・川口市・葛飾区 — weighted 0–100 scoring · nearest private school &amp; nearest mosque
@@ -488,13 +551,19 @@ export function App({ data }: { data: WebData }) {
           UR rooms · open &amp; closed
         </button>
       </header>
-      {urRoomsOpen && <UrRoomsPage onBack={() => setUrRoomsOpen(false)} />}
+      {urRoomsOpen && (
+        <Suspense fallback={<p className={styles.loading} role="status">Loading UR rooms…</p>}>
+          <UrRoomsPage onBack={() => setUrRoomsOpen(false)} />
+        </Suspense>
+      )}
       <main className={styles.layout} hidden={urRoomsOpen}>
         <button
           type="button"
+          ref={panelToggleRef}
           className={styles.panelToggle}
           onClick={() => setPanelOpen(true)}
           aria-expanded={panelOpen}
+          inert={drawerOpen ? true : undefined}
         >
           ⚙ Filters &amp; weights{activeFilterCount(filters) > 0 && ` · ${activeFilterCount(filters)} on`}
         </button>
@@ -543,7 +612,18 @@ export function App({ data }: { data: WebData }) {
           <AddListingForm catalog={catalog} onAdd={addListing} />
           <BackupPanel />
         </aside>
-        <section className={styles.main} inert={panelOpen && narrowScreen() ? true : undefined}>
+        <section className={styles.main} inert={drawerOpen ? true : undefined}>
+          {saveFailed && (
+            <p className={styles.notice} role="alert">
+              Your changes are not being saved: this browser's storage is full or blocked. They will be lost when the
+              page is closed. Use “Backup” in the side panel to copy or download them.
+            </p>
+          )}
+          {Object.entries(backgroundFailures).map(([task, message]) => (
+            <p key={task} className={styles.notice} role="alert">
+              {task} failed, so {task.includes("duplicates") ? "no possible duplicates are listed" : "the “vs market” column and the deal badges are empty"}: {message}
+            </p>
+          ))}
           <BriefingBar
             briefing={briefing}
             seenDataAt={seenDataAt}
@@ -554,12 +634,12 @@ export function App({ data }: { data: WebData }) {
             onShow={showListing}
             onSetMark={setMark}
           />
+          <Suspense fallback={<section className={`${styles.card} ${styles.mapLoading}`} role="status">Loading the map…</section>}>
           <MapView
             items={filtered}
             reference={reference}
             scoredPois={scoredPois}
-            hovered={hovered}
-            onHover={setHovered}
+            hover={hover}
             selected={selected}
             onSelect={setSelected}
             centerTarget={mapCenterTarget}
@@ -580,11 +660,11 @@ export function App({ data }: { data: WebData }) {
             language={mapAreas.language}
             onSetLanguage={mapAreas.setLanguage}
           />
+          </Suspense>
           <ListingTable
             items={filtered}
             onRemove={removeListing}
-            hovered={hovered}
-            onHover={setHovered}
+            hover={hover}
             selected={selected}
             onSelect={setSelected}
             onCenterMap={centerMapOn}
@@ -618,6 +698,7 @@ export function App({ data }: { data: WebData }) {
           )}
         </section>
       </main>
+      <Suspense fallback={null}>
       {review && reviewRows && (
         <ReviewMode
           title={review.title}
@@ -646,13 +727,25 @@ export function App({ data }: { data: WebData }) {
           onClose={closeDuplicates}
         />
       )}
+      </Suspense>
     </>
   );
 }
 
-/** The width at which the sidebar is a drawer (App.module.css). False where the browser cannot say. */
-const narrowScreen = () =>
-  typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 900px)").matches;
+/**
+ * `value`, with the identity it had when a field outside `ignored` last
+ * changed. The ignored fields of the result may be out of date: it is for
+ * code that does not read them.
+ */
+function useUnchangedExcept<T extends object>(value: T, ignored: ReadonlySet<string>): T {
+  const held = useRef(value);
+  const before = held.current as Record<string, unknown>;
+  const now = value as Record<string, unknown>;
+  const changed = [...new Set([...Object.keys(before), ...Object.keys(now)])]
+    .some((key) => !ignored.has(key) && !Object.is(before[key], now[key]));
+  if (changed) held.current = value;
+  return held.current;
+}
 
 const UR_ROOMS_HASH = "#ur-rooms";
 

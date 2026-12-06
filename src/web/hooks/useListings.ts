@@ -5,6 +5,7 @@
 import { useCallback, useMemo } from "react";
 import type { EnrichedListing } from "../../domain/types";
 import { deduplicateListings } from "../../domain/listingDedup";
+import { listingKey } from "../../domain/listingKey";
 import { decodeCustomListings } from "../userState/decoders";
 import { USER_STATE_KEYS } from "../userState/store";
 import { usePersistentState } from "../userState/UserStateContext";
@@ -16,8 +17,15 @@ export function useListings(baseListings: readonly EnrichedListing[]) {
     setCustom((list) => [...list, listing]);
   }, [setCustom]);
 
-  const removeListing = useCallback((name: string) => {
-    setCustom((list) => list.filter((l) => l.name !== name));
+  /**
+   * Remove the custom listing shown under `key`. By key, not by name: two
+   * rooms added from one building share a name, and only one was asked for.
+   */
+  const removeListing = useCallback((key: string) => {
+    setCustom((list) => {
+      const at = list.findIndex((listing) => listingKey(listing) === key);
+      return at < 0 ? list : list.filter((_, index) => index !== at);
+    });
   }, [setCustom]);
 
   // Keep this array referentially stable. Rebuilding it on every App render

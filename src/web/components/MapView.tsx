@@ -38,6 +38,8 @@
  */
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { scoreColor } from "../../domain/scoring";
+import { useHovered, type HoverStore } from "../lib/hoverStore";
+import { pinchView, startPinch, type PinchStart } from "../lib/mapGestures";
 import { FEATURE_PARAMETERS, SCORE_PARAMETERS } from "../../domain/scoringConfig";
 import { listingKey } from "../../domain/listingKey";
 import { sourceListings as portalReferences } from "../../domain/listingDedup";
@@ -88,8 +90,8 @@ interface Props {
   reference: ReferenceModel;
   /** The private schools the poi1 score takes the nearest of; drawn as solid stars. */
   scoredPois: readonly CatalogPlace[];
-  hovered: string | null;
-  onHover: (key: string | null) => void;
+  /** The home under the pointer, shared with the table. */
+  hover: HoverStore;
   selected: string | null;
   onSelect: (key: string | null) => void;
   centerTarget: { key: string; lat: number; lon: number; request: number } | null;
@@ -379,8 +381,7 @@ export const MapView = memo(function MapView({
   items: allItems,
   reference,
   scoredPois,
-  hovered,
-  onHover,
+  hover,
   selected,
   onSelect,
   centerTarget,
@@ -402,6 +403,10 @@ export const MapView = memo(function MapView({
   onSetLanguage,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  /** A second canvas over the map for the hovered home's marker alone: a hover repaints it, not the map. */
+  const hoverCanvasRef = useRef<HTMLCanvasElement>(null);
+  const hovered = useHovered(hover);
+  const onHover = hover.set;
   const dotsRef = useRef<Projected[]>([]);
   const estatesRef = useRef<ProjectedEstate[]>([]);
   const placesRef = useRef<ProjectedPlace[]>([]);
@@ -432,6 +437,9 @@ export const MapView = memo(function MapView({
   const [selectionCluster, setSelectionCluster] = useState<string[]>([]);
   // Pointer-interaction bookkeeping (refs so handlers stay stable).
   const drag = useRef<{ startX: number; startY: number; view: View; moved: boolean } | null>(null);
+  /** Fingers on the map, in canvas units, and the pinch two of them are making. */
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<PinchStart | null>(null);
   /** Measured label widths by font and text; measuring hundreds of names per frame adds up. */
   const labelWidths = useRef(new Map<string, number>());
   // Listings in hidden cities are not drawn, which keeps the map light; the table still lists them.
@@ -926,7 +934,6 @@ export const MapView = memo(function MapView({
     // Dots grow a little when zoomed in. Hovered/selected dots come after all.
     const radius = 4.5 * Math.min(1.5, 1 + Math.max(0, pxPerKm / DOT_BASE_PX_PER_KM - 1) * 0.06);
     dotsRef.current = [];
-    let hoveredDot: Projected | null = null;
     let selectedDot: Projected | null = null;
     const now = new Date();
     for (const row of drawOrder) {
@@ -935,9 +942,8 @@ export const MapView = memo(function MapView({
       const { x, y } = toScreen(listing.lat, listing.lon);
       const key = listingKey(listing);
       dotsRef.current.push({ x, y, key, row });
-      if (key === hovered) hoveredDot = { x, y, key, row };
       if (key === selected) selectedDot = { x, y, key, row };
-      if (key === hovered || key === selected) continue;
+      if (key === selected) continue;
       if (x < -radius || y < -radius || x > canvasWidth + radius || y > HEIGHT + radius) continue;
       const sold = isSold(listing);
       const mark = marks[key];
@@ -949,10 +955,10 @@ export const MapView = memo(function MapView({
       // A UR room keeps its score colour inside a UR-coloured edge.
       const ur = urRows.has(row);
       if (ruledOut) {
-        drawCross(ctx, x, y, radius * 0.8, hovered || selected ? 0.2 : 0.4, colors.ruledOut);
+        drawCross(ctx, x, y, radius * 0.8, selected ? 0.2 : 0.4, colors.ruledOut);
       } else if (candidate) {
         // Shortlisted/applied candidates are stars with a gold edge, a little larger than a dot.
-        ctx.globalAlpha = dimmed ? 0.5 : hovered || selected ? 0.6 : 1;
+        ctx.globalAlpha = dimmed ? 0.5 : selected ? 0.6 : 1;
         starPath(ctx, x, y, radius * 1.55);
         ctx.lineJoin = "round";
         ctx.lineWidth = 3;
@@ -969,7 +975,7 @@ export const MapView = memo(function MapView({
         ctx.beginPath();
         ctx.arc(x, y, radius, 0, Math.PI * 2);
         ctx.fillStyle = dimmed ? colors.dimmed : scoreColor(score.total);
-        ctx.globalAlpha = dimmed ? 0.4 : hovered || selected ? 0.5 : 0.88;
+        ctx.globalAlpha = dimmed ? 0.4 : selected ? 0.5 : 0.88;
         ctx.fill();
         ctx.globalAlpha = 1;
         ctx.lineWidth = ur ? 2 : 1;
@@ -1195,8 +1201,26 @@ export const MapView = memo(function MapView({
     }
 
     if (selectedDot) drawEmphasis(ctx, selectedDot, colors.selected, marks[selectedDot.key]);
-    if (hoveredDot && hoveredDot.key !== selected) drawEmphasis(ctx, hoveredDot, colors.hovered, marks[hoveredDot.key]);
-  }, [drawOrder, reference, scoredPois, shownScoredPois, cityLayers, prefectures, railStations, areaPlaces, urEstates, urRows, project, toScreen, basePxPerKm, view, canvasWidth, frameShift, hovered, selected, marks, layers, newWithinDays, shownRingCenters, ringMetresPerMinute, language, selectedNearest, travelMode]);
+    // The hovered home is not drawn here: it has its own canvas (below), so
+    // crossing rows and dots does not repaint boundaries, places and thousands of homes.
+  }, [drawOrder, reference, scoredPois, shownScoredPois, cityLayers, prefectures, railStations, areaPlaces, urEstates, urRows, project, toScreen, basePxPerKm, view, canvasWidth, frameShift, selected, marks, layers, newWithinDays, shownRingCenters, ringMetresPerMinute, language, selectedNearest, travelMode]);
+
+  // The hovered home's enlarged marker, alone on the overlay canvas.
+  useEffect(() => {
+    const canvas = hoverCanvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(canvasWidth * dpr)) canvas.width = Math.round(canvasWidth * dpr);
+    if (canvas.height !== HEIGHT * dpr) canvas.height = HEIGHT * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, canvasWidth, HEIGHT);
+    const listing = hoveredRow?.listing;
+    if (!hoveredRow || !hovered || hovered === selected || listing?.lat == null || listing.lon == null) return;
+    const { x, y } = toScreen(listing.lat, listing.lon);
+    const ring = getComputedStyle(canvas).getPropertyValue(MAP_COLOR_PROPERTIES.hovered).trim();
+    drawEmphasis(ctx, { x, y, key: hovered, row: hoveredRow }, ring, marks[hovered]);
+  }, [hoveredRow, hovered, selected, toScreen, canvasWidth, marks]);
 
   // Wheel zoom toward the cursor. Attached manually so preventDefault works
   // (React's onWheel is passive and cannot block the page from scrolling).
@@ -1279,14 +1303,37 @@ export const MapView = memo(function MapView({
 
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const { mx, my } = canvasCoords(e.currentTarget, e.clientX, e.clientY);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // No such active pointer (a synthetic event): the gesture still works while it stays over the map.
+    }
     autoFitted.current = true;
-    drag.current = { startX: mx, startY: my, view, moved: false };
+    pointers.current.set(e.pointerId, { x: mx, y: my });
+    if (pointers.current.size === 2) {
+      // A second finger: the two now pinch (and pan together), and lifting them is not a tap.
+      const [a, b] = [...pointers.current.values()].map(framePoint);
+      pinch.current = startPinch(view, a, b);
+      if (drag.current) drag.current.moved = true;
+      onHover(null);
+      setHoveredEstate(null);
+      setHoveredPlace(null);
+    } else if (pointers.current.size === 1) {
+      drag.current = { startX: mx, startY: my, view, moved: false };
+    }
     setDragging(true);
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const { mx, my } = canvasCoords(e.currentTarget, e.clientX, e.clientY);
+    if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, { x: mx, y: my });
+    if (pinch.current) {
+      if (pointers.current.size >= 2) {
+        const [a, b] = [...pointers.current.values()].map(framePoint);
+        setView(pinchView(pinch.current, a, b, MIN_SCALE, maxScale));
+      }
+      return;
+    }
     const d = drag.current;
     if (d) {
       const dx = mx - d.startX;
@@ -1313,6 +1360,16 @@ export const MapView = memo(function MapView({
   };
 
   const endDrag = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    pointers.current.delete(e.pointerId);
+    if (pinch.current) {
+      if (pointers.current.size >= 2) return;
+      // One finger lifted: the pinch is over, and the finger still down goes on panning from here.
+      pinch.current = null;
+      const rest = [...pointers.current.values()][0];
+      drag.current = rest ? { startX: rest.x, startY: rest.y, view, moved: true } : null;
+      if (!rest) setDragging(false);
+      return;
+    }
     const d = drag.current;
     drag.current = null;
     setDragging(false);
@@ -1335,6 +1392,9 @@ export const MapView = memo(function MapView({
       }
     }
   };
+
+  /** A canvas point in the frame coordinates the view transform lives in. */
+  const framePoint = ({ x, y }: { x: number; y: number }) => ({ x: x - frameShift, y });
 
   const zoomBy = (factor: number) => {
     autoFitted.current = true;
@@ -1411,6 +1471,7 @@ export const MapView = memo(function MapView({
             setHoveredPlace(null);
           }}
         />
+        <canvas ref={hoverCanvasRef} className={`${styles.canvas} ${styles.hoverCanvas}`} aria-hidden="true" />
         <button
           type="button"
           className={`${styles.areasButton} ${pickingAreas ? styles.layerOn : ""}`}
