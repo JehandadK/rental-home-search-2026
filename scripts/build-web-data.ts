@@ -81,8 +81,9 @@ const compact = uniqueListings.map((listing) => {
   return { ...webListing, ...(store ? { agencyInfo: store } : {}), attributes };
 });
 
-const payload = packListings(compact);
 const reference = await new JsonReferenceDataRepository(REFERENCE_CATALOG_DIR).loadSnapshot();
+// Names the reference it was built beside, so the API and the release check can refuse a mixed pair.
+const payload = { ...packListings(compact), referenceRevision: reference.revision };
 await mkdir(WEB_PUBLISH_DIR, { recursive: true });
 // Compact, like the files beside it: indentation was a fifth of the file.
 await atomicWriteJson(OUTPUT, payload, { compact: true });
@@ -101,11 +102,15 @@ console.log(
 
 // The UR rooms page is optional: a bad history file skips it and leaves the files above published.
 try {
+  const history = await readUrHistory();
+  // "Now" is the newest thing the history saw, not the build's clock: an unchanged
+  // history builds an unchanged file, and "days open so far" counts to the last sweep.
+  const seen = [...history.sweeps, ...history.estatePages].map((record) => record.capturedAt).filter(Boolean).sort();
   const urRooms = deriveUrRooms({
-    history: await readUrHistory(),
+    history,
     estates: urEstateInputs(reference),
     heldRooms: heldUrRooms(await new JsonSourceStore(SOURCES_DIR, BACKUP_DIR).readSource(UR_SOURCE)),
-    now: new Date().toISOString(),
+    now: seen.at(-1) ?? new Date().toISOString(),
   });
   await atomicWriteJson(UR_ROOMS_OUTPUT, urRooms, { compact: true });
   console.log(

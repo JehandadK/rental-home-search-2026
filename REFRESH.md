@@ -128,6 +128,49 @@
   the `PLAYWRIGHT_CDP_URL` to pass them. From a worktree, point
   `PLAYWRIGHT_USER_DATA_DIR` at the main checkout's `.context/athome-profile`.
 
+## Recovery built into a refresh (since 2026-12-06)
+
+Not yet proven by a live refresh; each item has offline tests only.
+
+- **One retry per failed collector.** After the parallel collectors finish,
+  each failed recoverable one is run once more, unless its portal is paused
+  (`npm run portals`), the portal refused, or the failure would only repeat.
+  `--resume` is still how a run that stays partial is continued.
+- **Full output is kept.** Every attempt's stdout and stderr go to
+  `data/.refresh-logs/<run>/<stage>-<n>.log` (gitignored), and the ledger
+  records the path, so a crash's cause is no longer cut to its last lines.
+- **Stopping stops the stages.** Ctrl-C or a kill of `npm run refresh` ends
+  each running stage's process group before the refresh lock is released.
+- **Locks of dead owners clear themselves.** A `*.lock` whose PID no longer
+  exists is removed by the next writer. A lock whose owner is still running
+  still times out after 30 s and is left for you to judge.
+- **UR.** Rooms already recorded gone are not asked about again. A dropped
+  request (status 0) and a 500 from `map_marker` are asked once more, and a
+  closed tab is reopened once. The sweep checkpoints per city to
+  `.context/ur-sweep.json`; a re-run for the same cities within 6 hours
+  resumes from it instead of starting over.
+- **RoomSpot and AtHome.** An in-page request that gets no answer is repeated
+  once. A failure on page 2 or later that is not a refusal commits the pages
+  already staged for that city, and the run still fails there.
+- **Nifty.** "Results not ready" reloads the page once (never after a 403 or
+  429), then reports the URL, title and status it found.
+- **Parse guard.** For all four portals a page whose room rows are present but
+  do not parse fails the run, instead of reporting "0 new".
+- **Geocoding.** `enrich` asks failed addresses once more. If some still fail
+  it exits 2 after writing `listings.json`; the refresh publishes the web data
+  and ends partial.
+- **Backups.** One gzipped backup per source file per refresh run, ten runs
+  kept (`data/.backups/*.json.gz`; restore with `gunzip`). Older per-commit
+  copies age out as new ones arrive. `data:properties:backfill` reads both.
+- **Source files are one line**, and a `journal-compact` stage runs before
+  `data-build`. The first refresh after this rewrites every
+  `data/sources/*.json`, so expect one large diff.
+- **Published pair.** `public/data/listings.json` names the reference revision
+  it was built beside; the API and `npm run check:release` refuse a pair that
+  does not match. `ur-rooms.json` is built as of the newest UR observation,
+  so a build with nothing new no longer changes it.
+- `npm run check` runs the typecheck, the tests, the build and the release check.
+
 ## Portal gate: one pause and one pace per portal
 
 Every page load goes through `src/collectors/shared/portalGate.ts` (wired into

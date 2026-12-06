@@ -39,7 +39,10 @@ describe("published web data", { timeout: CHECKED_IN_DATA_TIMEOUT_MS }, () => {
     const text = readFileSync(join(WEB_PUBLISH_DIR, "listings.json"), "utf8");
     const payload = JSON.parse(text) as WebPayload;
     expect(payload.schemaVersion).toBe(packListings([]).schemaVersion);
-    expect(text.trim()).toBe(JSON.stringify(packListings(unpackListings(payload))));
+    // The build adds the reference revision it was built beside; the two files must agree on it.
+    const reference = JSON.parse(readFileSync(join(WEB_PUBLISH_DIR, "reference.json"), "utf8")) as { revision: string };
+    expect(payload.referenceRevision).toBe(reference.revision);
+    expect(text.trim()).toBe(JSON.stringify({ ...packListings(unpackListings(payload)), referenceRevision: payload.referenceRevision }));
   });
 
   it("pins an app id on every published place (run `npm run data:reference:app-ids` if this fails)", () => {

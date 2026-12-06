@@ -35,7 +35,7 @@ import type { ScoringConfig } from "../scoringConfig";
 import type { EnrichedListing } from "../types";
 
 /**
- * The listing × place distance matrix for the scored categories. Build it once
+ * The nearest-place index for the scored categories. Build it once
  * per listing set: changing which places count is then a cheap reduction.
  */
 export function buildProximityIndex(listings: readonly EnrichedListing[], catalog: PlaceCatalog): ProximityIndex {

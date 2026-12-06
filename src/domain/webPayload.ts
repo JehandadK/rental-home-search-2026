@@ -15,6 +15,8 @@ export interface WebPayload {
   texts: string[];
   attributes: Array<Omit<ListingAttribute, "raw"> & { rawId: number }>;
   listings: PackedListing[];
+  /** The reference catalog revision this payload was built beside (`npm run data:web`); absent in older builds. */
+  referenceRevision?: string;
 }
 
 /** Dictionary-encode repeated bilingual attributes and their source texts once; lossless round trip. */

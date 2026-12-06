@@ -216,7 +216,7 @@ export const PARAMETER_SOURCES: Record<DistanceParameterKey, ParameterSource> = 
 /**
  * Categories the scoring measures distances to. Other categories (the
  * region-wide rail stations, UR estates) are map context only, so the browser never
- * builds a listing × place distance matrix for them.
+ * indexes them for nearest-place lookups.
  */
 export const SCORED_CATEGORIES: readonly KnownPlaceCategory[] = [
   ...new Set(Object.values(PARAMETER_SOURCES).map((source) => source.category)),

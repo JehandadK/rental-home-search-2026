@@ -243,8 +243,9 @@ Service Review first; it calls no outside service itself.
 
 The high-weight **Value · Rent/㎡** criterion divides monthly rent including
 management fees by exclusive-use floor area. It highlights genuinely spacious,
-good-value homes rather than merely cheap small apartments. Parking is included
-in the numerator when “Add parking to rent” is enabled.
+good-value homes rather than merely cheap small apartments. Recurring extras
+the ad lists outside rent (サポート費 …) are included, and parking too when
+“Add parking to rent” is enabled, so the score is of the monthly total shown.
 
 All anchors ("12 min = zero", "¥50k = perfect", …) and weights are adjustable
 live in the UI; missing data simply removes that parameter's weight from the
@@ -282,11 +283,16 @@ In the current dataset (492 of 661 listings have parking data):
 | No space available | 168 |
 
 At the median that is **¥96,000 a year** on top of rent. Tick **"Add parking
-to rent"** in the Weights panel and the rent criterion scores
-`rent + parking` instead — the honest comparison if you keep a car. The
-Filters panel adds **any / must have / free only** plus a max ¥/month cap.
-Listings that never stated their parking are never silently dropped by these
-filters.
+to rent"** in the Weights panel and the rent criteria score
+`rent + parking` instead — the honest comparison if you keep a car. An ad
+that gives no parking price is not read as free: it is scored at
+**Parking if unstated** (¥8,800/month unless you change it), so saying less
+never ranks a home higher, while the monthly total shown leaves the unknown
+charge out and marks it. A charge printed above the rent itself is treated as
+a misprint and scored the same way. The Filters panel adds **any / must have /
+free only** plus a max ¥/month cap. A space with no stated price does not
+pass *free only*; a home that says nothing about parking at all is still never
+dropped by these filters.
 
 The effect is real: コート　ボヌール charges **¥21,000/month** (¥252,000/yr)
 for parking and falls ~78 places in the ranking once it is counted.

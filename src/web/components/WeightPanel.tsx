@@ -323,6 +323,18 @@ export function WeightPanel(props: Props) {
             onChange={(e) => props.onUpdate({ includeParking: e.target.checked })}
           />
         </label>
+        {config.includeParking ? (
+          <label title="Scored for a home whose ad gives no parking price, so saying less never looks cheaper. The monthly total shown still leaves it out.">
+            Parking if unstated (¥/mo)
+            <input
+              type="number"
+              min={0}
+              step={500}
+              value={config.parkingIfUnstatedYen}
+              onChange={(e) => props.onUpdate({ parkingIfUnstatedYen: Math.max(0, asNumber(e.target.value, 8_800)) })}
+            />
+          </label>
+        ) : null}
         {config.travelMode === "walk" ? (
           <label>
             Walk speed (m/min)
