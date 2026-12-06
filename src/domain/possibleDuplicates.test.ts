@@ -230,3 +230,29 @@ describe("duplicate decisions", () => {
     expect(findPossibleDuplicates([make(), nifty, { ...nifty }])).toHaveLength(1);
   });
 });
+
+describe("floors and room numbers in suggestions", () => {
+  // A house: SUUMO prints its floors, AtHome the floor of its entrance. The
+  // rent differs by more than the automatic matcher allows, so it is a suggestion.
+  const house = make({ name: "東川口１丁目貸家", layout: "4LDK", sizeM2: 104.34, builtYear: 1995, building: { floor: "1階" } });
+  const onSuumo = make({
+    id: "suumo-house", source: "suumo", url: "https://suumo.jp/chintai/jnc_000000000001/?bc=100000000001",
+    name: "東川口１丁目貸家", layout: "4LDK", sizeM2: 104.34, builtYear: 1995, rent: 160_000, building: { floor: "1-2階" },
+  });
+
+  it("suggests a house listed as floors 1-2 on one portal and floor 1 on another", () => {
+    expect(isSameProperty(house, onSuumo)).toBe(false);
+    expect(findPossibleDuplicates([house, onSuumo])).toHaveLength(1);
+  });
+
+  it("still rules out floors a range does not cover", () => {
+    expect(findPossibleDuplicates([{ ...house, building: { floor: "3階" } }, onSuumo])).toEqual([]);
+  });
+
+  it("rules out two ads that name different rooms", () => {
+    const room = (id: string, name: string) => make({ id, name, building: undefined, rent: id === "nifty-b" ? 170_000 : 172_000, source: "nifty",
+      url: `https://myhome.nifty.com/rent/saitama/kawaguchishi_ct/detail_${id.slice(6)}/` });
+    expect(findPossibleDuplicates([room("nifty-a", "プレジール 00101"), room("nifty-b", "プレジール 00102")])).toEqual([]);
+    expect(findPossibleDuplicates([room("nifty-a", "プレジール 00101"), room("nifty-b", "プレジール 101")])).toHaveLength(1);
+  });
+});

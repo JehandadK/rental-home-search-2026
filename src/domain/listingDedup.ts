@@ -67,6 +67,31 @@ const normName = (value: string): string => {
   return name;
 };
 
+/**
+ * The room number a name carries, without leading zeros: "シティハイム柏 103"
+ * → 103, "グレースゴンゲン 00301" → 301, "…203号室" → 203. A floor appended
+ * after it ("… 103 1階") is looked past. `normName` strips the number so the
+ * building names meet; this keeps it, because two ads of one building that
+ * name different rooms are different rooms whatever else agrees.
+ *
+ * Only a number set off by a space or marked 号室 counts. Digits glued to
+ * the name are as often the building's own (サーラ川口１２８, パレス・２０００),
+ * and reading those as a room would keep that building's ads apart.
+ */
+export function roomNumberOf(name: string): string | undefined {
+  let text = name.normalize("NFKC").trim();
+  const FLOOR = /\s+\d+(?:[-‐‑‒–—―ー−~～]\d+)?階$/;
+  while (FLOOR.test(text)) text = text.replace(FLOOR, "").trim();
+  const match = text.match(/(\d{1,5})号室$/) ?? text.match(/\s(\d{3,5})$/);
+  return match ? match[1].replace(/^0+(?=\d)/, "") : undefined;
+}
+
+/** Both names give a room number, and not the same one. */
+function hasRoomConflict(a: RawListing, b: RawListing): boolean {
+  const [roomA, roomB] = [roomNumberOf(a.name), roomNumberOf(b.name)];
+  return roomA != null && roomB != null && roomA !== roomB;
+}
+
 /** Normalize the harmless address differences portals commonly introduce. */
 const normAddress = (value: string): string =>
   norm(value)
@@ -136,7 +161,7 @@ function floorRange(floor: string): [number, number] | undefined {
  * print two ways: SUUMO gives its floors ("1-2階"), AtHome and others the floor
  * of the entrance ("1階"). A floor within the other side's range is no conflict.
  */
-function hasFloorConflict(a: RawListing, b: RawListing): boolean {
+export function hasFloorConflict(a: RawListing, b: RawListing): boolean {
   const floorA = normFloor(a.building?.floor);
   const floorB = normFloor(b.building?.floor);
   if (UNKNOWN_FLOORS.has(floorA) || UNKNOWN_FLOORS.has(floorB) || floorA === floorB) return false;
@@ -147,12 +172,23 @@ function hasFloorConflict(a: RawListing, b: RawListing): boolean {
 }
 
 /**
+ * The two ads state which unit they are, and state different ones: floors
+ * that do not overlap, or different room numbers in their names. An ad that
+ * states neither conflicts with nothing, so room numbers are what keep units
+ * 103 and 203 apart when a portal prints no floor.
+ */
+export function hasUnitConflict(a: RawListing, b: RawListing): boolean {
+  return hasFloorConflict(a, b) || hasRoomConflict(a, b);
+}
+
+/**
  * Conservative cross-portal room matching. Core unit facts (rent, area,
  * layout, build year, floor) must agree, plus a location identity: the
  * building name, the exact address, or the chome-level area. When only one
  * location label agrees, one more corroborating fact (station, walk time,
- * build year) is required. A floor conflict — both stated, different —
- * prevents two genuinely different units in one building from collapsing.
+ * build year) is required. A unit conflict — floors or room numbers both
+ * stated and different — prevents two genuinely different units in one
+ * building from collapsing.
  */
 export function isSameProperty(a: RawListing, b: RawListing): boolean {
   if (a.source === b.source) return false;
@@ -183,7 +219,7 @@ function agreesOnUnitFacts(a: RawListing, b: RawListing): boolean {
   if (!sameSize(a, b)) return false;
   if (a.builtYear != null && b.builtYear != null && Math.abs(a.builtYear - b.builtYear) > 1) return false;
 
-  if (hasFloorConflict(a, b)) return false;
+  if (hasUnitConflict(a, b)) return false;
 
   const nameA = normName(a.name);
   const nameB = normName(b.name);
@@ -256,9 +292,13 @@ function layoutsCompatible(a: string, b: string): boolean {
   return roomsA === roomsB || a.replace(/^(\d+)s/, "$1") === b.replace(/^(\d+)s/, "$1");
 }
 
-/** A building finished this year or last is still filling up: many alike rooms are on offer at once. */
-const NEW_BUILD_FROM = new Date().getFullYear() - 1;
-export const isNewBuild = (listing: RawListing): boolean => listing.builtYear != null && listing.builtYear >= NEW_BUILD_FROM;
+/**
+ * A building finished this year or last is still filling up: many alike rooms
+ * are on offer at once. The year is read when asked, not when the module
+ * loads, so a process running over New Year does not keep the old one.
+ */
+export const isNewBuild = (listing: RawListing, now: Date = new Date()): boolean =>
+  listing.builtYear != null && listing.builtYear >= now.getFullYear() - 1;
 
 /**
  * One room as two agencies describe it. Each agency measures and labels a
@@ -279,7 +319,7 @@ function isRemeasuredUnit(a: RawListing, b: RawListing): boolean {
   if (a.builtYear == null || b.builtYear == null || Math.abs(a.builtYear - b.builtYear) > 1) return false;
   if (isNewBuild(a) || isNewBuild(b)) return false;
   const [floorA, floorB] = [normFloor(a.building?.floor), normFloor(b.building?.floor)];
-  if (UNKNOWN_FLOORS.has(floorA) || UNKNOWN_FLOORS.has(floorB) || hasFloorConflict(a, b)) return false;
+  if (UNKNOWN_FLOORS.has(floorA) || UNKNOWN_FLOORS.has(floorB) || hasUnitConflict(a, b)) return false;
   if (!layoutsCompatible(norm(a.layout), norm(b.layout))) return false;
   const name = normName(a.name);
   const area = normArea(a.address);
@@ -471,7 +511,7 @@ function deduplicateWithinSource(listings: readonly RawListing[]): MergedRows {
     const duplicateIndex = [...candidateIndices].find((index) =>
       merged[index].source === listing.source &&
       (members[index].some((member) => sharesAdIdentity(member, listing)) ||
-        (!members[index].some((member) => hasFloorConflict(member, listing)) &&
+        (!members[index].some((member) => hasUnitConflict(member, listing)) &&
           members[index].some((member) => isSameUnit(member, listing)))),
     );
 
@@ -531,8 +571,8 @@ export function deduplicateListings(listings: readonly RawListing[]): RawListing
     const anyPair = (test: (member: RawListing, ad: RawListing) => boolean) =>
       members[index].some((member) => ads.some((ad) => test(member, ad)));
     // An unknown-floor ad may match either unit in isolation, but cannot
-    // bridge two groups whose observed floors explicitly disagree.
-    if (!anyPair(sharesAdIdentity) && anyPair(hasFloorConflict)) return false;
+    // bridge two groups whose observed floors or room numbers explicitly disagree.
+    if (!anyPair(sharesAdIdentity) && anyPair(hasUnitConflict)) return false;
     const sources = new Set(ads.flatMap((ad) => sourceListings(ad).map(({ source }) => source)));
     const onSharedPortal = (member: RawListing) => sourceListings(member).some((ref) => sources.has(ref.source));
     if (!members[index].some(onSharedPortal)) return anyPair(isSameProperty);

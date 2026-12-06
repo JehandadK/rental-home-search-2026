@@ -5,9 +5,9 @@
  * automatically.
  *
  * A pair must agree on the unit facts within loose tolerances (city, floor
- * area, layout, rent, build year, no stated-floor conflict) and share some
- * location evidence (a similar building name, the same 町名+丁目, or nearby
- * geocodes). What each signal contributed is kept as `reasons`, so the
+ * area, layout, rent, build year, no stated floor or room-number conflict)
+ * and share some location evidence (a similar building name, the same
+ * 町名+丁目, or nearby geocodes). What each signal contributed is kept as `reasons`, so the
  * reviewer can see why the pair was suggested.
  *
  * A person's answer is a `DuplicateDecision`, keyed by each side's portal ad
@@ -18,7 +18,7 @@
 import { listingAdKey } from "./availability";
 import { haversineM } from "./geo";
 import { isSold } from "./lifecycle";
-import { comparableArea, comparableName, isNewBuild, sourceListings } from "./listingDedup";
+import { comparableArea, comparableName, hasUnitConflict, isNewBuild, sourceListings } from "./listingDedup";
 import { listingKey } from "./listingKey";
 import type { EnrichedListing } from "./types";
 
@@ -103,9 +103,6 @@ const designatorValue = (designator: string): string =>
     .replace(/十/g, "10")
     .replace(/[一二三四五六七八九壱弐参]/g, (digit) => String(KANJI_DIGITS.indexOf(digit) + 1 || "壱弐参".indexOf(digit) + 1));
 
-const floorOf = (listing: EnrichedListing) => normText(listing.building?.floor).replace(/[‐‑‒–—―ー−]/g, "-");
-const KNOWN_FLOOR = (floor: string) => floor !== "" && floor !== "-";
-
 interface Prepared {
   listing: EnrichedListing;
   key: string;
@@ -113,7 +110,6 @@ interface Prepared {
   descriptive: boolean;
   area: string;
   layout: string;
-  floor: string;
 }
 
 /** How alike two listings are, or null when a unit fact rules the pair out. */
@@ -137,8 +133,10 @@ export function compareListings(a: Prepared, b: Prepared): Omit<PossibleDuplicat
   const yearGap = x.builtYear != null && y.builtYear != null ? Math.abs(x.builtYear - y.builtYear) : null;
   if (yearGap != null && yearGap > 2) return null;
 
-  // Two stated, different floors are two rooms in one building.
-  if (KNOWN_FLOOR(a.floor) && KNOWN_FLOOR(b.floor) && a.floor !== b.floor) return null;
+  // Two stated, different floors or room numbers are two rooms in one
+  // building. Judged as the merger judges it: a house one portal lists as
+  // "1-2階" and another as "1階" is no conflict.
+  if (hasUnitConflict(x, y)) return null;
 
   const reasons: string[] = [];
   const named = !a.descriptive && !b.descriptive && a.name !== "" && b.name !== "";
@@ -203,7 +201,6 @@ function prepare(listing: EnrichedListing): Prepared {
     descriptive: isDescriptiveName(listing.name),
     area: comparableArea(listing.address),
     layout: normLayout(listing.layout),
-    floor: floorOf(listing),
   };
 }
 

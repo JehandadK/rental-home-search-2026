@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RawListing } from "./types";
-import { deduplicateListings, isSameProperty, mergeDuplicateListings } from "./listingDedup";
+import { deduplicateListings, isNewBuild, isSameProperty, mergeDuplicateListings, roomNumberOf } from "./listingDedup";
 
 const make = (over: Partial<RawListing> = {}): RawListing => ({
   id: "suumo-1",
@@ -450,5 +450,59 @@ describe("cross-source listing deduplication", () => {
     expect(mergeDuplicateListings(make(), { ...athome, agency: undefined })).not.toHaveProperty("agency");
     // Both ads name the same store: the details either one has are kept.
     expect(mergeDuplicateListings(suumo, { ...athome, agency: store.name })).toMatchObject({ agency: store.name, agencyInfo: store });
+  });
+});
+
+describe("room numbers in ad names", () => {
+  const unit = (id: string, source: string, name: string, over: Partial<RawListing> = {}) =>
+    make({ id, source, name, address: "千葉県柏市旭町１", rent: 80_000, layout: "2DK", sizeM2: 45, builtYear: 2005, building: undefined, ...over });
+
+  it("reads the number set off by a space or marked 号室, without leading zeros", () => {
+    expect(roomNumberOf("シティハイム柏 103")).toBe("103");
+    expect(roomNumberOf("グレースゴンゲン 00301")).toBe("301");
+    expect(roomNumberOf("ローズハイツ野田愛宕Ａ ６０２号室")).toBe("602");
+    expect(roomNumberOf("エスタディオ草加 203 2階")).toBe("203");
+    expect(roomNumberOf("シティハイム柏")).toBeUndefined();
+  });
+
+  it("leaves a building's own number alone", () => {
+    expect(roomNumberOf("サーラ川口１２８")).toBeUndefined();
+    expect(roomNumberOf("パレス・２０００")).toBeUndefined();
+    expect(roomNumberOf("ピカソ４５ 1階")).toBeUndefined();
+  });
+
+  it("keeps rooms 103 and 203 apart when neither ad states a floor", () => {
+    const [first, second] = [unit("nifty-103", "nifty", "シティハイム柏 103"), unit("roomspot-203", "roomspot", "シティハイム柏 203")];
+    expect(isSameProperty(first, second)).toBe(false);
+    expect(deduplicateListings([first, second])).toHaveLength(2);
+    // The same number, however it is padded, is still one room.
+    expect(isSameProperty(first, unit("roomspot-103", "roomspot", "シティハイム柏 00103"))).toBe(true);
+  });
+
+  it("still merges an ad that names the room with one that does not", () => {
+    expect(isSameProperty(unit("nifty-103", "nifty", "シティハイム柏 103"), unit("suumo-1", "suumo", "シティハイム柏"))).toBe(true);
+  });
+
+  it("does not let an unnumbered ad bridge two numbered rooms into one row", () => {
+    const rows = deduplicateListings([
+      unit("nifty-103", "nifty", "シティハイム柏 103"),
+      unit("suumo-1", "suumo", "シティハイム柏"),
+      unit("roomspot-203", "roomspot", "シティハイム柏 203"),
+    ]);
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => row.sourceListings?.length ?? 1).sort()).toEqual([1, 2]);
+  });
+
+  it("keeps one portal's two numbered rooms apart", () => {
+    expect(deduplicateListings([unit("nifty-a", "nifty", "シティハイム柏 103"), unit("nifty-b", "nifty", "シティハイム柏 203")])).toHaveLength(2);
+  });
+});
+
+describe("the new-building rule's clock", () => {
+  it("reads the year when asked, not when the module loaded", () => {
+    const built2025 = make({ builtYear: 2025 });
+    expect(isNewBuild(built2025, new Date(2026, 5, 1))).toBe(true);
+    expect(isNewBuild(built2025, new Date(2027, 5, 1))).toBe(false);
+    expect(isNewBuild(make({ builtYear: null }), new Date(2026, 5, 1))).toBe(false);
   });
 });
