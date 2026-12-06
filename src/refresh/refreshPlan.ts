@@ -106,8 +106,13 @@ export function collectorHost(stageId: string): string | undefined {
 /**
  * A failure that asking again cannot fix, or must not: the portal refused or is paused, a
  * guard stopped a write, or the page no longer parses. The same pages would give the same result.
+ *
+ * A page the collector did not recognise ("Unrecognized … results; not evidence of an empty
+ * market") is not in this list: on 2026-12-06 Nifty answered Koshigaya's first page that way
+ * once and normally minutes later. It is asked once more, after the other collectors, through
+ * the portal gate; had the portal refused (403/429) the host would be paused and the retry skipped.
  */
-const NOT_TRANSIENT = /is paused until|Refusing to overwrite|none parsed|not evidence of an empty market|capture identity mismatch|--full requires/i;
+const NOT_TRANSIENT = /is paused until|Refusing to overwrite|none parsed|capture identity mismatch|--full requires/i;
 
 /**
  * Whether a failed collector stage is run once more after the parallel lane.

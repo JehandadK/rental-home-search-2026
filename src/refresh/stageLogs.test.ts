@@ -52,6 +52,10 @@ describe("retrying a failed collector stage", () => {
     expect(retryDecision("roomspot", "RoomSpot capture stopped on page 3: TypeError: Failed to fetch", none)).toEqual({ retry: true });
     expect(retryDecision("ur", "page.evaluate: Target page, context or browser has been closed", none)).toEqual({ retry: true });
     expect(retryDecision("nifty-soka", "Nifty stopped (validated progress retained): Nifty results not ready", none)).toEqual({ retry: true });
+    // An unrecognised page once is not a redesign: Nifty Koshigaya, 2026-12-06, loaded on the next try.
+    const unrecognised = "Nifty stopped (validated progress retained): Unrecognized nifty results; not evidence of an empty market";
+    expect(retryDecision("nifty-koshigaya", unrecognised, none)).toEqual({ retry: true });
+    expect(retryDecision("nifty-koshigaya", unrecognised, new Set(["myhome.nifty.com"]))).toEqual({ retry: false, reason: "myhome.nifty.com is paused" });
   });
 
   it("never retries a stage whose portal is paused or refused", () => {

@@ -141,6 +141,8 @@ Not yet proven by a live refresh; each item has offline tests only.
 - **One retry per failed collector.** After the parallel collectors finish,
   each failed recoverable one is run once more, unless its portal is paused
   (`npm run portals`), the portal refused, or the failure would only repeat.
+  A page the collector does not recognise counts as worth one more try since
+  2026-12-06, when Nifty Koshigaya failed that way and loaded on `--resume`.
   `--resume` is still how a run that stays partial is continued.
 - **Full output is kept.** Every attempt's stdout and stderr go to
   `data/.refresh-logs/<run>/<stage>-<n>.log` (gitignored), and the ledger
