@@ -8,7 +8,8 @@
 import { FIELD_SPECS, MAX_PAGE_LIMIT } from "../../domain/recommend/criteriaSchema";
 import { fieldJsonSchema, requestJsonSchema, type JsonSchema } from "../../domain/recommend/jsonSchema";
 import { MAX_COMPARE_HOMES } from "../../domain/recommend/rankHomes";
-import { API_VERSION } from "../service";
+import { API_VERSION, PLACE_CATEGORY_HINT } from "../service";
+import { DEFAULT_MAX_BODY_BYTES } from "./limits";
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 const nullable = (schema: JsonSchema): JsonSchema => ({ anyOf: [schema, { type: "null" }] });
@@ -215,10 +216,24 @@ const problem = (description: string) => ({
 });
 const json = (description: string, schema: string) => ({ description, content: { "application/json": { schema: ref(schema) } } });
 
+/** What any request can be answered with, whatever the path. */
+const ANY_ERRORS = {
+  "403": problem("The request did not come from this machine: the API has no auth layer yet, so it answers loopback clients only"),
+  "405": problem("The path does not take this method; see Allow"),
+  "421": problem("The request was not addressed to localhost (its Host header names another host)"),
+  "500": problem("Unexpected failure; the cause is in the server log"),
+};
+/** The data endpoints: they need the snapshot and count against the rate limit. */
 const DATA_ERRORS = {
   "400": problem("Invalid request: `errors` gives each path, what was wrong, the allowed values and a suggestion"),
   "429": problem("Too many requests; see Retry-After"),
   "503": problem("The data is still loading or could not be loaded; see Retry-After"),
+  ...ANY_ERRORS,
+};
+/** Every operation that takes a body. */
+const BODY_ERRORS = {
+  "413": problem(`The body is over ${DEFAULT_MAX_BODY_BYTES / 1024} kB`),
+  "415": problem("The body is not sent as application/json"),
 };
 
 /** One query parameter per request field (the `state.*` maps are body-only). */
@@ -264,17 +279,17 @@ export function openApiDocument(): JsonSchema {
     },
     servers: [{ url: ".", description: "This server" }],
     paths: {
-      "/": { get: { operationId: "index", summary: "What this API is, with links", tags: ["discover"], responses: { "200": json("The API index", "ApiIndex") } } },
+      "/": { get: { operationId: "index", summary: "What this API is, with links", tags: ["discover"], responses: { "200": json("The API index", "ApiIndex"), ...ANY_ERRORS } } },
       "/criteria": {
         get: {
           operationId: "describeCriteria", tags: ["discover"],
           summary: "Every field a request can set",
           description: "Grouped fields with EN/JA labels, units, ranges, defaults and, for data-backed fields (cities, layouts, areas), the values the data allows.",
-          responses: { "200": json("The criteria catalogue", "CriteriaCatalogue"), "503": DATA_ERRORS["503"] },
+          responses: { "200": json("The criteria catalogue", "CriteriaCatalogue"), ...DATA_ERRORS },
         },
       },
       "/presets": {
-        get: { operationId: "listPresets", tags: ["discover"], summary: "Named starting weights", responses: { "200": json("Presets", "PresetsResult"), "503": DATA_ERRORS["503"] } },
+        get: { operationId: "listPresets", tags: ["discover"], summary: "Named starting weights", responses: { "200": json("Presets", "PresetsResult"), ...DATA_ERRORS } },
       },
       "/places": {
         get: {
@@ -282,7 +297,7 @@ export function openApiDocument(): JsonSchema {
           summary: "Look up place ids for places.*",
           description: "Find the schools, mosques, stations, bus stops, kindergartens and elementary schools a distance criterion can measure to.",
           parameters: [
-            { name: "category", in: "query", schema: { type: "string" }, description: "poi, mosque, carAuction, shop, station, busStop, childcare, school, …", example: "mosque" },
+            { name: "category", in: "query", schema: { type: "string" }, description: `${PLACE_CATEGORY_HINT}. GET /criteria lists the ones in the data.`, example: "mosque" },
             { name: "q", in: "query", schema: { type: "string" }, description: "Part of the name (case- and width-insensitive)" },
             { name: "near", in: "query", schema: { type: "string" }, description: '"lat,lon": nearest first', example: "35.8282,139.8033" },
             { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 200, default: 20 } },
@@ -308,7 +323,7 @@ export function openApiDocument(): JsonSchema {
             required: false,
             content: { "application/json": { schema: ref("RecommendationRequest"), examples: REQUEST_EXAMPLES } },
           },
-          responses: { "200": json("Ranked, explained homes with the scoring used", "RankingResult"), "413": problem("The body is over 64 kB"), "415": problem("The body is not JSON"), ...DATA_ERRORS },
+          responses: { "200": json("Ranked, explained homes with the scoring used", "RankingResult"), ...BODY_ERRORS, ...DATA_ERRORS },
         },
       },
       "/homes/{key}/explain": {
@@ -319,7 +334,7 @@ export function openApiDocument(): JsonSchema {
           parameters: [{ name: "key", in: "path", required: true, schema: { type: "string" }, description: "results[].key from a ranking" }],
           // Without an example Swagger UI samples the schema, which sets every weight to 0.
           requestBody: { required: false, content: { "application/json": { schema: ref("RecommendationRequest"), example: EXPLAIN_EXAMPLE } } },
-          responses: { "200": json("The home explained", "HomeExplanationResult"), "404": problem("No home has this key"), ...DATA_ERRORS },
+          responses: { "200": json("The home explained", "HomeExplanationResult"), "404": problem("No home has this key"), ...BODY_ERRORS, ...DATA_ERRORS },
         },
       },
       "/homes/compare": {
@@ -330,7 +345,7 @@ export function openApiDocument(): JsonSchema {
             required: true,
             content: { "application/json": { schema: ref("CompareRequest"), example: { keys: ["athome-1173156536"], criteria: { preset: "commuter" } } } },
           },
-          responses: { "200": json("Each home explained, and the data gaps they share", "HomeComparison"), ...DATA_ERRORS },
+          responses: { "200": json("Each home explained, and the data gaps they share", "HomeComparison"), ...BODY_ERRORS, ...DATA_ERRORS },
         },
       },
       "/mcp": {
@@ -349,12 +364,15 @@ export function openApiDocument(): JsonSchema {
             "200": { description: "The JSON-RPC response", content: { "application/json": { schema: { type: "object" } } } },
             "202": { description: "A notification was accepted" },
             "406": { description: "The Accept header must list application/json and text/event-stream" },
+            "504": { description: "The MCP transport did not answer in time (a JSON-RPC error)", content: { "application/json": { schema: { type: "object" } } } },
+            ...BODY_ERRORS,
             ...DATA_ERRORS,
+            "400": { description: "Not a JSON-RPC message, or a batch: one message per request (a JSON-RPC error)", content: { "application/json": { schema: { type: "object" } } } },
           },
         },
       },
       "/health": {
-        get: { operationId: "health", tags: ["discover"], summary: "Whether data is loaded, and which", responses: { "200": json("Ready", "Health"), "503": json("Loading or failed", "Health") } },
+        get: { operationId: "health", tags: ["discover"], summary: "Whether data is loaded, and which", responses: { "200": json("Ready", "Health"), "503": json("Loading or failed", "Health"), ...ANY_ERRORS } },
       },
     },
     components: {

@@ -1,0 +1,30 @@
+# Typecheck, test and build on every push and pull request: `npm run check`.
+# The build reads the committed data/ and writes dist/; nothing is deployed or uploaded.
+name: check
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # No install scripts: nothing here needs one, and a dependency's script is code we did not read.
+      - run: npm ci --ignore-scripts
+      - run: npm run check

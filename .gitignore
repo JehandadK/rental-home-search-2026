@@ -7,6 +7,10 @@ data/.refresh.lock
 data/properties.lock
 data/.captures/
 data/.backups/
+data/.refresh-logs/
+# Locks and half-written files beside the data they guard.
+data/**/*.lock
+data/**/*.tmp
 # Pre-M5 locations: untracked caches here must be moved to data/, never committed.
 src/data/.refresh.lock
 src/data/.captures/
@@ -14,3 +18,14 @@ src/data/.backups/
 
 # Playwright CLI output (may contain credentials)
 .playwright-cli/
+
+# Secrets and machine-local settings
+.env
+.env.*
+!.env.example
+.mcp.json
+.claude/settings.local.json
+
+# Tool output
+coverage/
+*.tsbuildinfo

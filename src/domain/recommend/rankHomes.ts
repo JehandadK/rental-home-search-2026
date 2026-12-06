@@ -156,8 +156,35 @@ const filterPath = (field: keyof ListingFilters) => (field === "minScore" ? "ran
 
 const partScore = (row: ScoredRow, key: ScoringCriterionKey) => row.score.parts.find((part) => part.key === key)?.score ?? null;
 
-function run(context: RecommendationContext, criteria: Criteria, now: Date, options: { hints?: boolean } = {}): Recommendation {
-  return recommend({
+/** Rankings kept per snapshot; each holds every listing with its distances resolved, so the cache stays small. */
+export const RANKING_CACHE_SIZE = 4;
+/** `filters.newOnly` reads the clock, so a kept ranking is reused for a minute at most. */
+export const RANKING_CACHE_MS = 60_000;
+
+const rankingCaches = new WeakMap<RecommendationContext, Map<string, { at: number; recommendation: Recommendation }>>();
+
+/**
+ * The pipeline's result for these criteria, with the hints counted through
+ * the later cuts. A snapshot never changes, so the last few results are kept,
+ * least recently used out first, keyed on the canonical request without its
+ * page, view and preset name (none of which the pipeline reads). The key is
+ * per context, so a new data revision starts empty. Paging through a ranking,
+ * then explaining or comparing its homes, runs the pipeline once.
+ */
+function run(context: RecommendationContext, criteria: Criteria, at: Date, options: { clock?: () => number; pinned?: boolean } = {}): Recommendation {
+  let cache = rankingCaches.get(context);
+  if (!cache) rankingCaches.set(context, cache = new Map());
+  // A caller that names its own "now" (tests, replays) never shares a result with another moment.
+  const key = JSON.stringify(toRequestObject(criteria, (spec) => spec.group !== "page" && spec.path !== "view" && spec.path !== "preset"))
+    + (options.pinned ? `@${at.toISOString()}` : "");
+  const now = (options.clock ?? Date.now)();
+  const hit = cache.get(key);
+  cache.delete(key);
+  if (hit && now - hit.at < RANKING_CACHE_MS && now >= hit.at) {
+    cache.set(key, hit);
+    return hit.recommendation;
+  }
+  const recommendation = recommend({
     listings: context.listings,
     index: context.index,
     config: criteria.config,
@@ -166,17 +193,24 @@ function run(context: RecommendationContext, criteria: Criteria, now: Date, opti
     marks: criteria.state.marks,
     duplicateDecisions: criteria.state.duplicateDecisions,
     availabilityMarks: criteria.state.availabilityMarks,
-    now,
-  }, options);
+    now: at,
+  }, { alsoKeep: laterCuts(criteria) });
+  cache.set(key, { at: now, recommendation });
+  // A Map iterates in insertion order, and every use re-inserts: the first key is the least recently used.
+  while (cache.size > RANKING_CACHE_SIZE) cache.delete(cache.keys().next().value!);
+  return recommendation;
+}
+
+/** The cuts that come after the pipeline: state.excludeKeys and ranking.minPartScores, optionally without one of them. */
+function laterCuts(criteria: Criteria, skip?: ScoringCriterionKey | "exclude"): (row: ScoredRow) => boolean {
+  const excluded = new Set(skip === "exclude" ? [] : criteria.state.excludeKeys);
+  const cuts = Object.entries(criteria.ranking.minPartScores).filter(([key]) => key !== skip) as [ScoringCriterionKey, number][];
+  return (row) => !excluded.has(listingKey(row.listing)) && cuts.every(([key, min]) => (partScore(row, key) ?? -1) >= min);
 }
 
 /** Homes after the score cuts and exclusions that come after the pipeline, in ranking order. */
 function finalRows(rows: readonly ScoredRow[], criteria: Criteria, skip?: ScoringCriterionKey | "exclude"): ScoredRow[] {
-  const excluded = new Set(skip === "exclude" ? [] : criteria.state.excludeKeys);
-  const cuts = Object.entries(criteria.ranking.minPartScores).filter(([key]) => key !== skip) as [ScoringCriterionKey, number][];
-  const kept = rows.filter((row) =>
-    !excluded.has(listingKey(row.listing))
-    && cuts.every(([key, min]) => (partScore(row, key) ?? -1) >= min));
+  const kept = rows.filter(laterCuts(criteria, skip));
   const { sortBy, order } = criteria.ranking;
   if (sortBy === "score") return order === "desc" ? kept : orderAscending(kept, (row) => row.score.total);
   // Homes with no value for the criterion go last either way; ties keep the best total first.
@@ -197,11 +231,12 @@ function orderAscending(rows: ScoredRow[], value: (row: ScoredRow) => number | n
 export function rankHomes(
   context: RecommendationContext,
   decoded: DecodedRequest,
-  options: { now?: Date } = {},
+  options: { now?: Date; /** For the ranking cache's age; tests set it. */ clock?: () => number } = {},
 ): RankingResult {
   const { criteria } = decoded;
   const now = options.now ?? new Date();
-  const recommendation = run(context, criteria, now);
+  // The hints count through the later cuts in the same pass, so an empty result costs one ranking, not one per filter.
+  const recommendation = run(context, criteria, now, { clock: options.clock, pinned: options.now !== undefined });
   const rows = finalRows(recommendation.ranked, criteria);
   const { offset, limit } = criteria.page;
   const page = rows.slice(offset, offset + limit);
@@ -221,7 +256,7 @@ export function rankHomes(
     },
     results: page.map((row, i) => rankedHome(row, offset + i + 1, criteria, now)),
     nextOffset: offset + limit < rows.length ? offset + limit : null,
-    relaxationHints: rows.length === 0 && recommendation.available.length > 0 ? hintsFor(context, recommendation, criteria, now) : [],
+    relaxationHints: rows.length === 0 && recommendation.available.length > 0 ? hintsFor(recommendation, criteria) : [],
     warnings: decoded.warnings,
   };
 }
@@ -231,22 +266,17 @@ const isEmpty = (value: unknown) =>
 
 /**
  * Each single change that would bring homes back, as request paths. A filter
- * hint is counted through the later cuts too, so applying it really does
- * rank that many homes; hints that would still rank none are left out.
+ * hint was counted through the later cuts too (run's `alsoKeep`), so applying
+ * it really does rank that many homes; hints that would still rank none were
+ * left out there.
  */
-function hintsFor(context: RecommendationContext, recommendation: Recommendation, criteria: Criteria, now: Date): RequestHint[] {
-  const hints: RequestHint[] = [];
-  for (const hint of recommendation.relaxationHints) {
-    const relaxed: Criteria = { ...criteria, filters: { ...criteria.filters, ...hint.patch } };
-    const count = finalRows(run(context, relaxed, now, { hints: false }).ranked, relaxed).length;
-    if (count === 0) continue;
-    hints.push({
-      id: hint.id,
-      label: hint.label,
-      set: Object.fromEntries(Object.entries(hint.patch).map(([field, value]) => [filterPath(field as keyof ListingFilters), structuredClone(value)])),
-      count,
-    });
-  }
+function hintsFor(recommendation: Recommendation, criteria: Criteria): RequestHint[] {
+  const hints: RequestHint[] = recommendation.relaxationHints.map((hint) => ({
+    id: hint.id,
+    label: hint.label,
+    set: Object.fromEntries(Object.entries(hint.patch).map(([field, value]) => [filterPath(field as keyof ListingFilters), structuredClone(value)])),
+    count: hint.count,
+  }));
   // Homes passed the filters but not the later cuts: say which cut to drop.
   if (recommendation.ranked.length > 0) {
     for (const key of Object.keys(criteria.ranking.minPartScores) as ScoringCriterionKey[]) {
@@ -340,7 +370,7 @@ export function explainHome(
 ): HomeExplanation | null {
   const criteria: Criteria = { ...decoded.criteria, view: "full" };
   const now = options.now ?? new Date();
-  const recommendation = run(context, criteria, now);
+  const recommendation = run(context, criteria, now, { pinned: options.now !== undefined });
   const rows = finalRows(recommendation.ranked, criteria);
   return explainIn(context, recommendation, rows, criteria, key, now)?.explanation ?? null;
 }
@@ -378,7 +408,7 @@ export function compareHomes(
 ): HomeComparison {
   const criteria: Criteria = { ...decoded.criteria, view: "full" };
   const now = options.now ?? new Date();
-  const recommendation = run(context, criteria, now);
+  const recommendation = run(context, criteria, now, { pinned: options.now !== undefined });
   const rows = finalRows(recommendation.ranked, criteria);
   const found = keys.slice(0, MAX_COMPARE_HOMES).map((key) => ({ key, result: explainIn(context, recommendation, rows, criteria, key, now) }));
   return {

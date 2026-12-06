@@ -6,7 +6,7 @@ import { createApiService, type ApiService } from "../service";
 import { staticSnapshotSource, type Snapshot, type SnapshotSource } from "../snapshot";
 import { DOCS_CSP, loadDocsAssets, type DocsAsset } from "./docs";
 import {
-  addressKey, createApiHandler, isLoopbackHost, MAX_RATE_LIMIT_CLIENTS, rateLimiter, tooLarge, type ApiResponse, type ServerConfig,
+  addressKey, createApiHandler, isLoopbackAddress, isLoopbackHost, MAX_RATE_LIMIT_CLIENTS, rateLimiter, tooLarge, type ApiResponse, type ServerConfig,
 } from "./server";
 
 const make = (id: string, rent: number): EnrichedListing => ({
@@ -233,13 +233,26 @@ describe("guards", () => {
     }
   });
 
-  it("skips the Host check only when anyHost is enabled", async () => {
-    for (const anyHost of [undefined, false, true]) {
-      const handle = handler({ anyHost });
-      for (const host of ["192.168.1.5:5173", "dev.example:4173", ""]) {
-        expect((await send(handle, "GET", "/v1/presets", { headers: { host } })).status).toBe(anyHost ? 200 : 421);
-      }
+  it("answers only connections from this machine, whatever the Host says", async () => {
+    const handle = handler();
+    for (const remoteAddress of ["127.0.0.1", "127.8.9.10", "::1", "0:0:0:0:0:0:0:1", "::ffff:127.0.0.1", "::FFFF:7f00:1"]) {
+      expect((await send(handle, "GET", "/v1/presets", { remoteAddress })).status, remoteAddress).toBe(200);
     }
+    for (const remoteAddress of ["192.168.1.20", "10.0.0.7", "::ffff:192.168.1.20", "::ffff:c0a8:114", "2001:db8::1", "fe80::1%en0", "1127.0.0.1", "127.0.0.1.evil", ""]) {
+      const refused = await send(handle, "GET", "/v1/presets", { remoteAddress });
+      expect(refused.status, remoteAddress).toBe(403);
+      expect(refused.json()).toMatchObject({ title: "Forbidden", status: 403 });
+    }
+    // Not a data endpoint either: the index, the docs and a preflight are refused the same way.
+    for (const [method, path] of [["GET", "/v1"], ["GET", "/v1/docs"], ["OPTIONS", "/v1/recommendations"], ["POST", "/v1/mcp"]]) {
+      expect((await send(handle, method, path, { remoteAddress: "192.168.1.20" })).status, path).toBe(403);
+    }
+  });
+
+  it("refuses a request whose transport gives no client address", async () => {
+    const response = await handler()({ method: "GET", url: "/v1/presets", headers: { host: "localhost" }, body: async () => Buffer.alloc(0) });
+    expect(response.status).toBe(403);
+    expect(isLoopbackAddress(undefined)).toBe(false);
   });
 
   it("rate-limits by address, so made-up headers do not reset it", async () => {
@@ -281,7 +294,26 @@ describe("guards", () => {
     expect((await send(handle, "GET", "/v1/presets", { headers: { Origin: "https://other.example" } })).headers["Access-Control-Allow-Origin"]).toBeUndefined();
     const preflight = await send(handle, "OPTIONS", "/v1/recommendations", { headers: { Origin: "https://agent.example" } });
     expect(preflight.status).toBe(204);
-    expect(preflight.headers["Access-Control-Allow-Headers"]).toBe("Content-Type");
+    // What a browser MCP client sends beside a JSON body.
+    for (const name of ["Content-Type", "Mcp-Protocol-Version", "Mcp-Session-Id"]) {
+      expect(preflight.headers["Access-Control-Allow-Headers"].split(", "), name).toContain(name);
+    }
+    expect(preflight.headers["Access-Control-Allow-Methods"]).toBe("GET, HEAD, POST, OPTIONS");
+    const refused = await send(handle, "OPTIONS", "/v1/recommendations", { headers: { Origin: "https://other.example" } });
+    expect(refused.headers["Access-Control-Allow-Headers"]).toBeUndefined();
+  });
+
+  it("lets an allowed origin read when to retry and which methods a path takes", async () => {
+    const handle = handler({ corsOrigins: ["https://agent.example"], rateLimitPerMinute: 1 });
+    const from = { headers: { Origin: "https://agent.example" } };
+    const wrong = await send(handle, "POST", "/v1/rankings", from);
+    expect(wrong.headers.Allow).toBe("GET, HEAD");
+    expect(wrong.headers["Access-Control-Expose-Headers"].split(", ")).toEqual(expect.arrayContaining(["Retry-After", "Allow"]));
+    await send(handle, "GET", "/v1/presets", from);
+    const limited = await send(handle, "GET", "/v1/presets", from);
+    expect(limited.status).toBe(429);
+    expect(limited.headers["Access-Control-Expose-Headers"]).toContain("Retry-After");
+    expect((await send(handle, "GET", "/v1/presets")).headers["Access-Control-Expose-Headers"]).toBeUndefined();
   });
 
   it("limits requests per client per minute", async () => {

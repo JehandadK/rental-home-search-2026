@@ -123,8 +123,14 @@ export function rankOf(rows: readonly ScoredRow[], total: number | null): number
 
 /**
  * For an empty result: each active filter whose clearing alone would bring
- * homes back, and how many, best first. Runs the full filter pipeline once
- * per active filter, so call it only when nothing matched.
+ * homes back, and how many, best first. Runs the filters once per active
+ * filter over `available`, so call it only when nothing matched; each home is
+ * scored at most once however many filters are active.
+ *
+ * `alsoKeep` is a cut the caller applies after the pipeline (the API's
+ * per-criterion minimums and excluded homes): a hint then counts only the
+ * homes that survive it too, with no second run of the pipeline. `scored` are
+ * rows already scored under `config`, so they are not scored again.
  */
 export function emptyResultHints(
   available: readonly EnrichedListing[],
@@ -132,8 +138,9 @@ export function emptyResultHints(
   marks: MarkMap,
   config: ScoringConfig,
   now: Date = new Date(),
+  { alsoKeep, scored = [] }: { alsoKeep?: (row: ScoredRow) => boolean; scored?: readonly ScoredRow[] } = {},
 ): RelaxationHint[] {
-  const scores = new Map<EnrichedListing, ScoredRow["score"]>();
+  const scores = new Map<EnrichedListing, ScoredRow["score"]>(scored.map(({ listing, score }) => [listing, score]));
   const scoreOf = (listing: EnrichedListing) => {
     if (!scores.has(listing)) scores.set(listing, scoreListing(listing, config, now));
     return scores.get(listing)!;
@@ -142,7 +149,8 @@ export function emptyResultHints(
   const countMatching = (relaxed: ListingFilters) => available.filter((listing) =>
     matchesListing(listing, relaxed, now)
     && matchesMarkFilter(marks[listingKey(listing)], relaxed.markFilter)
-    && (!scoreCuts(relaxed) || (isWithinReach(scoreOf(listing), relaxed) && (relaxed.minScore <= 0 || (scoreOf(listing).total ?? -1) >= relaxed.minScore))),
+    && (!scoreCuts(relaxed) || (isWithinReach(scoreOf(listing), relaxed) && (relaxed.minScore <= 0 || (scoreOf(listing).total ?? -1) >= relaxed.minScore)))
+    && (!alsoKeep || alsoKeep({ listing, score: scoreOf(listing) })),
   ).length;
   return relaxationHints(filters, countMatching);
 }
@@ -175,11 +183,15 @@ export interface Recommendation {
   relaxationHints: RelaxationHint[];
 }
 
-/**
- * Run the whole pipeline once, as the dashboard does across its memoised stages.
- * `hints: false` skips the relaxation hints, for callers only counting homes.
- */
-export function recommend(input: RecommendationInput, options: { hints?: boolean } = {}): Recommendation {
+export interface RecommendOptions {
+  /** `false` skips the relaxation hints, for callers only counting homes. */
+  hints?: boolean;
+  /** A cut the caller applies to `ranked` afterwards; the hints count through it (see emptyResultHints). */
+  alsoKeep?: (row: ScoredRow) => boolean;
+}
+
+/** Run the whole pipeline once, as the dashboard does across its memoised stages. */
+export function recommend(input: RecommendationInput, options: RecommendOptions = {}): Recommendation {
   const { listings, index, config, filters, selection } = input;
   const { leadOf } = resolveDecisions(listings, input.duplicateDecisions ?? {});
   const marks = carryToLeads(input.marks ?? {}, leadOf);
@@ -193,6 +205,6 @@ export function recommend(input: RecommendationInput, options: { hints?: boolean
   const ranked = [...meetsMinScore(withinReach(scored, filters), filters.minScore)].sort(byScoreDesc);
   const hints = ranked.length > 0 || available.length === 0 || options.hints === false
     ? []
-    : emptyResultHints(available, filters, marks, config, now);
+    : emptyResultHints(available, filters, marks, config, now, { alsoKeep: options.alsoKeep, scored });
   return { available, scored, ranked, relaxationHints: hints };
 }

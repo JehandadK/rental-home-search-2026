@@ -10,11 +10,16 @@
  * upload is exactly the app, its theme, and its data. No server is needed:
  * any static host can serve the directory, from its root or a sub-path.
  *
+ * It also holds each part to a size budget (a phone downloads all of it), and
+ * refuses a listings file built beside another reference catalog than the one
+ * shipped with it, when the listings say which they were built beside.
+ *
  *   npm run check:release [dir]   (default: dist)
  */
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { pairMismatch } from "../src/api/snapshot";
 import { createHttpWebDataClient, LISTINGS_ASSET, REFERENCE_ASSET } from "../src/web/data/httpClient";
 import { parseUrRoomsPayload, UR_ROOMS_ASSET } from "../src/web/data/urRoomsClient";
 
@@ -25,6 +30,25 @@ const ALLOWED: readonly ((file: string) => boolean)[] = [
   (file) => /^themes\/[\w-]+\.css$/.test(file),
   (file) => file === `data/${LISTINGS_ASSET}` || file === `data/${REFERENCE_ASSET}` || file === `data/${UR_ROOMS_ASSET}`,
 ];
+
+const MB = 1024 * 1024;
+
+/**
+ * The most each part of the release may weigh, uncompressed (hosts gzip the
+ * JSON to about a fifth). Each is roughly one and a half to three times its
+ * size on 2026-12-06, in brackets: room to grow, and a failure when something
+ * doubles (a field published by mistake, a dependency bundled whole).
+ */
+export const SIZE_BUDGETS: readonly { part: string; matches: (file: string) => boolean; maxBytes: number }[] = [
+  { part: "the app's JavaScript (assets/*.js)", matches: (file) => /^assets\/.*\.js$/.test(file), maxBytes: 1 * MB }, // [0.46 MB]
+  { part: "the app's CSS (assets/*.css)", matches: (file) => /^assets\/.*\.css$/.test(file), maxBytes: 0.2 * MB }, // [0.06 MB]
+  { part: "the themes (themes/*.css)", matches: (file) => file.startsWith("themes/"), maxBytes: 0.1 * MB }, // [0.005 MB]
+  { part: `data/${LISTINGS_ASSET}`, matches: (file) => file === `data/${LISTINGS_ASSET}`, maxBytes: 30 * MB }, // [17 MB]
+  { part: `data/${REFERENCE_ASSET}`, matches: (file) => file === `data/${REFERENCE_ASSET}`, maxBytes: 10 * MB }, // [5.9 MB]
+  { part: `data/${UR_ROOMS_ASSET}`, matches: (file) => file === `data/${UR_ROOMS_ASSET}`, maxBytes: 3 * MB }, // [0.9 MB]
+];
+
+const megabytes = (bytes: number) => `${(bytes / MB).toFixed(bytes < MB ? 2 : 1)} MB`;
 
 /** Problems with the release in `dir`; empty when it is ready to upload. */
 export async function checkRelease(dir: string): Promise<string[]> {
@@ -37,6 +61,12 @@ export async function checkRelease(dir: string): Promise<string[]> {
     .sort();
   for (const file of files) if (!ALLOWED.some((allowed) => allowed(file))) problems.push(`${file} does not belong in the release`);
   if (!files.includes("index.html")) return [...problems, "index.html is missing"];
+
+  const sizes = new Map(await Promise.all(files.map(async (file) => [file, (await stat(join(dir, file))).size] as const)));
+  for (const { part, matches, maxBytes } of SIZE_BUDGETS) {
+    const bytes = files.filter(matches).reduce((sum, file) => sum + sizes.get(file)!, 0);
+    if (bytes > maxBytes) problems.push(`${part} is ${megabytes(bytes)}, over its ${megabytes(maxBytes)} budget`);
+  }
 
   const html = await readFile(join(dir, "index.html"), "utf8");
   const urls = [...html.matchAll(/\b(?:src|href)="([^"]*)"/g)].map((match) => match[1]);
@@ -66,7 +96,14 @@ export async function checkRelease(dir: string): Promise<string[]> {
     ({ data }) => { if (!data.listings.length) problems.push(`data/${LISTINGS_ASSET} has no listings`); },
     (error: Error) => problems.push(`data/${LISTINGS_ASSET}: ${error.message}`),
   );
-  await client.loadReferenceSnapshot().catch((error: Error) => problems.push(`data/${REFERENCE_ASSET}: ${error.message}`));
+  const reference = await client.loadReferenceSnapshot().catch((error: Error) => void problems.push(`data/${REFERENCE_ASSET}: ${error.message}`));
+  // The two files are written one after the other; a build interrupted between them, or a copy
+  // of only one, would ship listings beside the wrong catalog. Detectable when the listings say.
+  if (reference) {
+    const mismatch = await readFile(join(dir, "data", LISTINGS_ASSET), "utf8")
+      .then((text) => pairMismatch(JSON.parse(text), reference.data.revision), () => null);
+    if (mismatch) problems.push(mismatch.replace(LISTINGS_ASSET, `data/${LISTINGS_ASSET}`).replace(REFERENCE_ASSET, `data/${REFERENCE_ASSET}`));
+  }
   // Optional: the UR rooms page says so when it is missing. When present it must parse.
   if (files.includes(`data/${UR_ROOMS_ASSET}`)) {
     await readFile(join(dir, "data", UR_ROOMS_ASSET), "utf8")
