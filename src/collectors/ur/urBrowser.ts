@@ -18,14 +18,26 @@ export interface UrApi {
   call(endpoint: string, params: readonly FormField[]): Promise<unknown>;
 }
 
+/** The tab is gone (closed by hand, crashed, navigated away from under the call), as opposed to UR failing. */
+const tabLost = (error: unknown) => error instanceof Error
+  && /Target (page, context or browser has been|closed)|Execution context was destroyed|Unknown tab/i.test(error.message);
+
 export class UrBrowser implements UrApi {
   private tab?: BrowserTab;
+  private pageUrl?: string;
+  private reopened = false;
 
-  constructor(private readonly bridge: BrowserBridge = createBridge()) {}
+  /** `callTimeoutMs`: how long one API call may stay unanswered before it counts as "no answer" (status 0). */
+  constructor(private readonly bridge: BrowserBridge = createBridge(), private readonly callTimeoutMs = 90_000) {}
 
   /** Loads a UR page that ships `ur.api` (any city list page does) and waits for it. */
   async open(pageUrl: string): Promise<void> {
     await this.bridge.connect();
+    this.pageUrl = pageUrl;
+    await this.load(pageUrl);
+  }
+
+  private async load(pageUrl: string): Promise<void> {
     const result = await this.bridge.request<{ tab: BrowserTab }>("new_tab", { url: pageUrl, wait: "domcontentloaded", timeoutMs: 60_000 });
     this.tab = result.tab;
     await this.evaluate(`(async () => {
@@ -39,11 +51,22 @@ export class UrBrowser implements UrApi {
   }
 
   async call(endpoint: string, params: readonly FormField[]): Promise<unknown> {
-    const value = await this.evaluate(`new Promise((resolve) => {
+    const expression = `new Promise((resolve) => {
       window.ur.api.ajax(${JSON.stringify(endpoint)}, ${JSON.stringify(params)})
         .done((data) => resolve({ ok: true, data }))
         .fail((xhr, status) => resolve({ ok: false, status: xhr && xhr.status, error: String(status) }));
-    })`) as { ok: boolean; data?: unknown; status?: number; error?: string };
+    })`;
+    type Answer = { ok: boolean; data?: unknown; status?: number; error?: string };
+    let value: Answer;
+    try { value = await this.answer(endpoint, expression) as Answer; } catch (error) {
+      // A closed tab loses nothing UR-side: the page is loaded once more (through the portal gate,
+      // so a paused host still refuses) and the call repeated. A second loss fails the sweep.
+      if (this.reopened || !this.pageUrl || !tabLost(error)) throw error;
+      this.reopened = true;
+      this.tab = undefined;
+      await this.load(this.pageUrl);
+      value = await this.answer(endpoint, expression) as Answer;
+    }
     if (!value?.ok) throw new UrApiError(`UR API ${endpoint} failed: HTTP ${value?.status ?? "?"} ${value?.error ?? ""}`.trim(), value?.status);
     return value.data ?? null;
   }
@@ -52,6 +75,19 @@ export class UrBrowser implements UrApi {
     if (this.tab) await this.bridge.request("close_tab", { tabId: this.tab.id }, 5000).catch(() => undefined);
     this.tab = undefined;
     this.bridge.close();
+  }
+
+  /** One in-page call; a call the page never settles is reported as "no answer" rather than hanging the sweep. */
+  private async answer(endpoint: string, expression: string): Promise<unknown> {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        this.evaluate(expression),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new UrApiError(`UR API ${endpoint} gave no answer in ${Math.round(this.callTimeoutMs / 1000)} s`, 0)), this.callTimeoutMs);
+        }),
+      ]);
+    } finally { clearTimeout(timer); }
   }
 
   private async evaluate(expression: string): Promise<unknown> {

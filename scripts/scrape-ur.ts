@@ -12,6 +12,8 @@
  *   - every estate of the swept cities, vacant or not, is upserted as a
  *     `urDanchi` reference place (the map always shows them);
  *   - each estate's coordinates are put in the geocode cache for its address.
+ * A sweep that fails part-way, or whose writes fail, is resumed by the next run
+ * within six hours from the first city not yet read (src/collectors/ur/urCheckpoint.ts).
  * Next: npm run data:build && npm run enrich && npm run data:web
  */
 import { readFile } from "node:fs/promises";
@@ -28,14 +30,15 @@ import type { ScrapeBatch } from "../src/data-layer/ingestion/contracts";
 import { planUrEstateImport } from "../src/data-layer/urEstateImport";
 import type { CityBoundaryRecord, CityRecord } from "../src/data-layer/contracts";
 import { withFileLock } from "../src/node/jsonFile";
-import { adKey } from "../src/domain/availability";
+import { adKey, adKeyFromRowId, type AvailabilityMap } from "../src/domain/availability";
 import { UR_SOURCE } from "../src/domain/ur";
 import { describeSettings } from "../src/collectors/shared/searchFilters";
 import { addressKey, type GeocodeCache } from "../src/collectors/enrichment/geocodeCache";
 import { TARGET_CITIES } from "../src/collectors/shared/targetCities";
 import { UR_ORIGIN, roomUrl, type UrCityQuery } from "../src/collectors/ur/urApi";
 import { UrBrowser } from "../src/collectors/ur/urBrowser";
-import { sweepUr, type UrSweep } from "../src/collectors/ur/urCollector";
+import { sweepUr, urSweepScope, type UrSweep } from "../src/collectors/ur/urCollector";
+import { clearUrCheckpoint, readUrCheckpoint, writeUrCheckpoint } from "../src/collectors/ur/urCheckpoint";
 
 const CHANGED_BY = "scrape:ur";
 const familyLayout = (layout: string | null) => Number(layout?.normalize("NFKC").match(/^\d+/)?.[0] ?? 0) >= 2;
@@ -82,6 +85,19 @@ export function boundingBox(boundaries: readonly CityBoundaryRecord[], cityIds: 
   };
 }
 
+/**
+ * The held rooms worth asking UR about when a sweep does not see them: those not already
+ * recorded gone. A room that is gone stays in the source file, so without this every sweep
+ * asked again about each one (a paced call apiece). One UR advertises again is found by the
+ * sweep itself, which records it "listed"; from then on it is asked about once more.
+ */
+export function urRoomsToAsk(heldIds: readonly string[], availability: AvailabilityMap): string[] {
+  return heldIds.filter((id) => {
+    const key = adKeyFromRowId(UR_SOURCE, id);
+    return !key || availability[key]?.state !== "gone";
+  });
+}
+
 /** The `ur` discovery batch: one observation per vacant family room. */
 export function urBatch(sweep: UrSweep, cities: readonly UrCityQuery[]): ScrapeBatch {
   const rooms = sweep.rooms.filter((room) => familyLayout(room.layout));
@@ -106,8 +122,11 @@ async function main(): Promise<void> {
   const box = boundingBox(snapshot.boundaries.records, cityIds);
 
   const store = new JsonSourceStore(SOURCES_DIR, BACKUP_DIR);
-  const knownRoomIds = ((await store.readSource(UR_SOURCE))?.listings ?? []).map((row) => row.id).filter((id): id is string => !!id);
+  const heldRoomIds = ((await store.readSource(UR_SOURCE))?.listings ?? []).map((row) => row.id).filter((id): id is string => !!id);
   const known = await readAvailability();
+  const knownRoomIds = urRoomsToAsk(heldRoomIds, known);
+  // A dry run writes nothing, so it neither resumes a saved sweep nor leaves one.
+  const resume = dryRun ? undefined : await readUrCheckpoint(urSweepScope({ cities, box }));
 
   const first = cities[0];
   // UR has no area filter: one sweep sees every room, and a room it skipped would be recorded gone.
@@ -117,7 +136,7 @@ async function main(): Promise<void> {
   try {
     await browser.open(`${UR_ORIGIN}/chintai/${first.block}/${first.prefecture}/area/${first.code.slice(2)}.html`);
     sweep = await sweepUr(browser, {
-      cities, box, knownRoomIds, now: () => new Date().toISOString(), log: (line) => console.log(`  ${line}`),
+      cities, box, knownRoomIds, resume, saveCheckpoint: dryRun ? undefined : writeUrCheckpoint, now: () => new Date().toISOString(), log: (line) => console.log(`  ${line}`),
       pause: () => new Promise((resolve) => setTimeout(resolve, 1500 + Math.random() * 1500)),
     });
   } finally {
@@ -182,6 +201,8 @@ async function main(): Promise<void> {
     }
     await atomicWriteJson(cachePath, cache);
   });
+  // Every file the sweep feeds is written: the next run starts a new sweep.
+  await clearUrCheckpoint();
   console.log("Next: npm run data:build && npm run enrich && npm run data:web");
 }
 

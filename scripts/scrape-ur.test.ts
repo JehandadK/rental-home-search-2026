@@ -10,7 +10,7 @@ import { parseEstateRows, parseRoomDetail, parseRoomRows, roomListing } from "..
 import type { UrSweep } from "../src/collectors/ur/urCollector";
 import type { CityBoundaryRecord } from "../src/data-layer/contracts";
 import { ESTATES, ROOMS, ROOM_DETAIL, SOKA } from "../src/collectors/ur/urFixtures.contract";
-import { boundingBox, urBatch, urCities, urSweepCities } from "./scrape-ur";
+import { boundingBox, urBatch, urCities, urRoomsToAsk, urSweepCities } from "./scrape-ur";
 
 const at = "2026-10-09T05:00:00.000Z";
 const [estate] = parseEstateRows(ESTATES);
@@ -78,5 +78,13 @@ describe("scrape:ur", () => {
     expect(adKey("ur", oneK.url)).toBe("ur|50_4090-000010305");
     expect(adKeyFromRowId("ur", twoDk.id)).toBe("ur|50_4090-000010701");
     expect(adKey("roomspot", "https://www.roomspot.net/rent/123/")).toBe("roomspot|123");
+  });
+
+  it("does not ask UR again about a room already recorded gone, and asks again once it was listed again", () => {
+    const record = (state: "gone" | "listed") => ({ source: "ur", url: twoDk.url!, state, checkedAt: at, evidence: "x", method: "probe" as const });
+    const held = ["ur-50_4090-000010701", "ur-50_4090-000010305", "not-a-ur-id"];
+    expect(urRoomsToAsk(held, { "ur|50_4090-000010701": record("gone") })).toEqual(["ur-50_4090-000010305", "not-a-ur-id"]);
+    expect(urRoomsToAsk(held, { "ur|50_4090-000010701": record("listed") })).toEqual(held);
+    expect(urRoomsToAsk(held, {})).toEqual(held);
   });
 });
