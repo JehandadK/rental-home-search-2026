@@ -9,8 +9,10 @@ import type { IngestionJournal, IngestionJournalEntry } from "./contracts";
  * (one entry per observation per commit) and it is never read back by the application, so it is
  * kept for the newest `keepEvidenceBatches` batches and dropped from older ones.
  *
- * This is never silent: it runs only when requested, the source file is backed up by the store, and
- * an append-only `journalCompactions` receipt records what was dropped.
+ * This is never silent: it runs as the refresh's `journal-compact` stage or on request
+ * (`npm run data:journal:compact`), both after the sightings were copied into the property documents;
+ * the source file is backed up by the store, and an append-only `journalCompactions` receipt records
+ * what was dropped.
  */
 export const DEFAULT_KEEP_EVIDENCE_BATCHES = 50;
 

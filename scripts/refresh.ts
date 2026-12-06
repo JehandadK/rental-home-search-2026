@@ -13,8 +13,12 @@
  * remain independently atomic, so a failed portal retains its last successful
  * snapshot. A partial run still rebuilds from the valid snapshots, but exits 2
  * and can be resumed without rerunning already-successful earlier stages.
+ *
+ * A portal collector that failed is run once more after the others have
+ * finished, unless its portal refused or is paused (refreshPlan.ts). Each
+ * attempt's full output is kept under data/.refresh-logs/ and its path
+ * recorded in the ledger. Stopping the refresh stops its running stages.
  */
-import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -33,7 +37,9 @@ import {
   type RefreshStageRecord,
 } from "../src/refresh/refreshLedger";
 import type { EnrichedListing } from "../src/domain/types";
-import { NETWORK_STAGES, PARALLEL_COLLECTOR_STAGES, collectorGroup, niftyStageId, planRefresh, runLimited, stageEnv } from "../src/refresh/refreshPlan";
+import { NETWORK_STAGES, PARALLEL_COLLECTOR_STAGES, collectorGroup, niftyStageId, planRefresh, retryDecision, runLimited, stageEnv } from "../src/refresh/refreshPlan";
+import { StageProcesses } from "../src/refresh/stageProcesses";
+import { detailFrom, ledgerLogPath, openStageLog, pruneStageLogs, stageLogPath } from "../src/refresh/stageLogs";
 import { openSharedBrowser, type SharedBrowser } from "../src/collectors/shared/sharedBrowser";
 import { portalGate } from "../src/collectors/shared/portalGate";
 import { TARGET_CITIES } from "../src/collectors/shared/targetCities";
@@ -74,6 +80,8 @@ interface StageDefinition {
   args: string[];
   /** Portal failure is recoverable because its last atomic snapshot remains valid. */
   recoverable?: boolean;
+  /** Exit codes that mean "output written, with gaps": later stages still run and the run ends partial. */
+  recoverableExitCodes?: readonly number[];
   skipped?: boolean;
   env?: Record<string, string>;
 }
@@ -102,8 +110,12 @@ function definitions(deep: boolean, skipNifty: boolean, skipRoomspot = false): S
     { id: "detail-enrich", label: "SUUMO details", args: ["run", "detail:enrich", "--", "--limit", String(detailBudget)], recoverable: true, skipped: detailBudget === 0 },
     // Reads the last build's listings and writes only data/availability.json and the property documents.
     { id: "availability", label: "Availability", args: ["run", "check:availability", "--", "--watch", "--max-loads", String(availabilityBudget)], recoverable: true, skipped: availabilityBudget === 0 },
+    // Drops per-observation evidence from all but each journal's newest batches, after copying it into the
+    // property documents (the script syncs them first). Before the build, so the build stays newer than the sources.
+    { id: "journal-compact", label: "Journal compaction", args: ["run", "data:journal:compact"], recoverable: true },
     { id: "data-build", label: "Merge/deduplicate", args: ["run", "data:build"] },
-    { id: "enrich", label: "Geocode/enrich", args: ["run", "enrich"] },
+    // Exit 2: listings.json is written but the geocoder failed for some addresses; the payload is still published.
+    { id: "enrich", label: "Geocode/enrich", args: ["run", "enrich"], recoverableExitCodes: [2] },
     { id: "web-data", label: "Web payload", args: ["run", "data:web"] },
   ];
 }
@@ -141,16 +153,25 @@ function freshRun(defs: StageDefinition[], beforeTotal: number): RefreshRunRecor
   };
 }
 
-function detailFrom(output: string): string {
-  return output.trim().split("\n").filter(Boolean).slice(-3).join(" ").slice(0, 500);
-}
+const stageProcesses = new StageProcesses();
+/** Once the refresh is stopping, a stage neither starts nor reports: `stop` writes the checkpoint and exits. */
+const haltWhenStopping = async () => { if (stageProcesses.stopping) await new Promise<never>(() => undefined); };
+const isRecoverable = (definition: StageDefinition, exitCode: number | null | undefined) =>
+  Boolean(definition.recoverable || (exitCode != null && definition.recoverableExitCodes?.includes(exitCode)));
 
 async function executeStage(
   definition: StageDefinition,
   stage: RefreshStageRecord,
   run: RefreshRunRecord,
-): Promise<boolean> {
+): Promise<{ ok: boolean; output: string }> {
+  await haltWhenStopping();
   const startedAt = new Date().toISOString();
+  // A log that cannot be opened never fails the stage it would describe.
+  const log = await openStageLog(stageLogPath(run.id, definition.id, stage.attempts.length + 1), [
+    `${definition.label} (${definition.id}), attempt ${stage.attempts.length + 1} of run ${run.id}`,
+    `${npm} ${definition.args.join(" ")}`, `started ${startedAt}`,
+  ]).catch(() => undefined);
+  const logPath = log && ledgerLogPath(log.path);
   const startedMs = Date.now();
   stage.status = "running";
   stage.startedAt = startedAt;
@@ -158,13 +179,15 @@ async function executeStage(
   stage.durationMs = undefined;
   stage.detail = undefined;
   stage.summary = undefined;
-  stage.attempts.push({ startedAt, completedAt: "", durationMs: 0, exitCode: null, status: "failed" });
+  stage.log = logPath;
+  stage.attempts.push({ startedAt, completedAt: "", durationMs: 0, exitCode: null, status: "failed", ...(logPath ? { log: logPath } : {}) });
   run.status = "running";
   run.completedAt = undefined;
   run.updatedAt = startedAt;
   await saveRefreshRun(run);
 
-  const child = spawn(npm, definition.args, {
+  await haltWhenStopping();
+  const child = stageProcesses.spawn(npm, definition.args, {
     cwd: ROOT,
     // Stages attach to the shared browser, or else only AtHome launches the persistent profile.
     // Every stage of a run shares its id, so each data file is backed up once per run (backups.ts).
@@ -176,10 +199,12 @@ async function executeStage(
     target.write(String(chunk).replace(/\n$/, "").split("\n").map((line) => `[${definition.id}] ${line}\n`).join(""));
   child.stdout.on("data", (chunk) => {
     stdout += chunk;
+    log?.write(chunk);
     if (verbose) stream(process.stdout, chunk);
   });
   child.stderr.on("data", (chunk) => {
     stderr += chunk;
+    log?.write(chunk);
     if (verbose) stream(process.stderr, chunk);
   });
   const exitCode = await new Promise<number | null>((resolve) => {
@@ -190,6 +215,8 @@ async function executeStage(
     child.once("close", resolve);
   });
   const completedAt = new Date().toISOString();
+  await log?.close(`${exitCode === null ? "ended without an exit code" : `exit code ${exitCode}`} after ${Math.round((Date.now() - startedMs) / 1000)} s, ${completedAt}`);
+  await haltWhenStopping();
   const output = `${stdout}\n${stderr}`;
   const discovered = parseDiscovered(output);
   const summary = parseSummary(stdout);
@@ -218,10 +245,11 @@ async function executeStage(
 
   if (exitCode === 0) {
     console.log(`${definition.label.padEnd(20)} ${summary ?? (discovered == null ? "OK" : `${discovered} new`)}`);
-    return true;
+    return { ok: true, output };
   }
-  console.log(`${definition.label.padEnd(20)} ${definition.recoverable ? "FAILED (saved snapshot retained)" : "FAILED"}${detail ? ` — ${detail.slice(0, 140)}` : ""}`);
-  return false;
+  const kind = definition.recoverable ? "FAILED (saved snapshot retained)" : isRecoverable(definition, exitCode) ? "INCOMPLETE (output written)" : "FAILED";
+  console.log(`${definition.label.padEnd(20)} ${kind}${detail ? ` — ${detail.slice(0, 140)}` : ""}${logPath ? ` · full output: ${logPath}` : ""}`);
+  return { ok: false, output };
 }
 
 async function finalize(run: RefreshRunRecord): Promise<void> {
@@ -296,6 +324,10 @@ let stopping = false;
 const stop = async (signal: string) => {
   if (stopping) return;
   stopping = true;
+  // Stages first: a stage left running would go on loading portal pages and writing data
+  // after the lock below is released.
+  const stopped = await stageProcesses.stopAll(signal as NodeJS.Signals).catch(() => 0);
+  if (stopped) console.error(`\nStopped ${stopped} running stage(s).`);
   if (activeRun) {
     markInterrupted(activeRun);
     await saveRefreshRun(activeRun).catch(() => undefined);
@@ -336,6 +368,7 @@ try {
     console.log(`Starting run ${activeRun.id} (${activeRun.mode})`);
   }
   await saveRefreshRun(activeRun);
+  await pruneStageLogs().catch(() => undefined);
 
   if (prepareOnly) {
     activeRun.status = "partial";
@@ -393,17 +426,30 @@ try {
   if (groups.size > 1 && concurrency > 1) {
     console.log(`Running ${groups.size} sources in parallel (max ${concurrency}): ${[...groups.keys()].join(", ")}`);
   }
+  const outputs = new Map<string, string>();
   await runLimited([...groups.values()], concurrency, async (items) => {
-    for (const { definition, stage } of items) await executeStage(definition, stage, activeRun!);
+    for (const { definition, stage } of items) outputs.set(stage.id, (await executeStage(definition, stage, activeRun!)).output);
   });
+  // One more attempt for each collector that failed, one at a time now that the lane is quiet.
+  // The pauses are read before each: a retry that is refused must hold back the same portal's other stages.
+  for (const { definition, stage } of [...groups.values()].flat().filter(({ stage }) => stage.status === "failed")) {
+    const paused = new Set((await portalGate().pauses()).map((pause) => pause.host));
+    const decision = retryDecision(stage.id, outputs.get(stage.id) ?? "", paused);
+    if (!decision.retry) {
+      console.log(`${definition.label.padEnd(20)} not retried: ${decision.reason}`);
+      continue;
+    }
+    console.log(`${definition.label.padEnd(20)} retrying once`);
+    await executeStage(definition, stage, activeRun);
+  }
   const sequential = queue.filter(({ stage }) => !PARALLEL_COLLECTOR_STAGES.has(stage.id));
   // The window closes once the last portal stage is done, not after the local build.
   const lastNetwork = sequential.map(({ stage }) => NETWORK_STAGES.has(stage.id)).lastIndexOf(true);
   if (lastNetwork < 0) await closeSharedBrowser();
   for (const [index, { definition, stage }] of sequential.entries()) {
-    const ok = await executeStage(definition, stage, activeRun);
+    const { ok } = await executeStage(definition, stage, activeRun);
     if (index === lastNetwork) await closeSharedBrowser();
-    if (!ok && !definition.recoverable) {
+    if (!ok && !isRecoverable(definition, stage.exitCode)) {
       mandatoryFailure = true;
       break;
     }
