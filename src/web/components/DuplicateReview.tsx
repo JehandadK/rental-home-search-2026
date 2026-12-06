@@ -28,6 +28,7 @@ import { listingPhotos } from "../../domain/listingPhotos";
 import { sourceLabel } from "../../domain/ur";
 import type { EnrichedListing } from "../../domain/types";
 import type { DuplicateAnswer } from "../hooks/useDuplicateDecisions";
+import { japanDay } from "../lib/dates";
 import { ListingThumb } from "./ListingPhoto";
 import styles from "./DuplicateReview.module.css";
 
@@ -335,7 +336,7 @@ export const DuplicateReview = memo(function DuplicateReview({
                 {row.decision ? (
                   <>
                     <span className={styles.answered}>
-                      Marked {row.decision.verdict === "same" ? "same home" : "different"} · {row.decision.decidedAt.slice(0, 10)}
+                      Marked {row.decision.verdict === "same" ? "same home" : "different"} · {japanDay(row.decision.decidedAt)}
                       {row.conflict && (
                         <strong className={styles.conflict}> · not applied: a “Different” answer separates these homes</strong>
                       )}
