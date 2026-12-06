@@ -36,6 +36,12 @@ export class VisitGuard {
     this.loads++;
   }
 
+  /** The portal was already paused before this page load: give the load back and visit no more of its ads. */
+  refuse(source: string, reason: string): void {
+    this.loads = Math.max(0, this.loads - 1);
+    this.paused.set(source, reason);
+  }
+
   /** Feed back a property's results so a refusing portal gets paused. */
   record(ads: readonly AdCheck[]): void {
     for (const ad of ads) {

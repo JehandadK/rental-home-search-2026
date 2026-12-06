@@ -6,6 +6,7 @@
  * Only public listing HTML leaves the page; cookies/storage remain in the browser.
  */
 import { createBridge } from "../shared/browserBridge";
+import { reportPortalRecovered } from "../shared/portalGate";
 import { readDetailPageExpression, readLoadedDetailPage, type EvaluateResult } from "../shared/detailPage";
 import { EndOfResultsError } from "../shared/resultPages";
 import { athomeDownloadedCapture } from "./athomeCapture";
@@ -113,7 +114,11 @@ export class AthomeBrowser {
         }, 10_000);
         title = result.result?.result?.value ?? "";
       } catch { /* the page may be navigating after the check; look again */ }
-      if (title && !/認証/.test(title)) return;
+      if (title && !/認証/.test(title)) {
+        // Passed by hand: later stages need not stay away from AtHome.
+        if (announced) await reportPortalRecovered(HOMEPAGE_URL);
+        return;
+      }
       if (!announced) { console.error("AtHome is showing its verification page: complete it in the browser window (waiting)."); announced = true; }
       await new Promise((resolve) => setTimeout(resolve, 2_000));
     }

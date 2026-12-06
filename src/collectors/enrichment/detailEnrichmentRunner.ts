@@ -6,6 +6,7 @@ import { withFileLock, writeJsonAtomically } from "../../node/jsonFile";
 import { createBrowserFetch } from "../shared/browserFetch";
 import { captureKey } from "../shared/captureStore";
 import { positiveInteger } from "../shared/pageBudget";
+import { PortalPausedError } from "../shared/portalGate";
 import { parseDetail } from "./detailEnrichment";
 import { detailCaptureBatch, validateDetailCapture, type DetailCapture } from "./suumoDetailIngestion";
 
@@ -45,6 +46,7 @@ async function enrichDetailsLocked(args: readonly string[], dependencies: Detail
   }
   await writeJsonAtomically(queuePath, queue); // deferred URLs survive later scrapes
   let requests = 0, reused = 0, failed = 0;
+  let pausedBy: PortalPausedError | undefined;
   /** Ads whose page redirected away (ended): portal evidence the ad is gone. */
   const ended: { url: string; checkedAt: string }[] = [];
   const details = new Map<string, DetailCapture>();
@@ -68,6 +70,8 @@ async function enrichDetailsLocked(args: readonly string[], dependencies: Detail
         parseDetail(html); // invalid/verification pages cannot become successful captures
         await writeJsonAtomically(path, capture);
       } catch (e) {
+        // SUUMO is paused after a refusal another stage saw: nothing was sent, so no per-ad backoff.
+        if (e instanceof PortalPausedError) { requests--; pausedBy = e; break; }
         item.error = (e as Error).message;
         // An ended ad stays ended: wait a week rather than spend a request on it every hour.
         const isEnded = item.error === "HTTP 404";
@@ -93,7 +97,7 @@ async function enrichDetailsLocked(args: readonly string[], dependencies: Detail
     const receipt = await dependencies.client.ingestScrape(batch);
     applied = receipt.updated;
   }
-  return { requests, limit, reused, applied, failed, queued: queue.length, ended };
+  return { requests, limit, reused, applied, failed, queued: queue.length, ended, paused: pausedBy && { reason: pausedBy.reason, until: pausedBy.until } };
 }
 
 /**
@@ -113,6 +117,7 @@ export async function enrichDetailsCli(
   await onEnded(result.ended);
   console.log(`Details: ${result.requests}/${result.limit} requests; ${result.reused} cache replays; ${result.applied} applied; `
     + `${result.failed} failures; ${result.ended.length} ended ads; queue retained (${result.queued} URLs).`);
+  if (result.paused) console.log(`  SUUMO paused until ${result.paused.until}: ${result.paused.reason}`);
   // Only real errors, blocks and unrecognized pages fail the run; ended ads are recorded above.
   if (result.failed) process.exitCode = 2;
 }

@@ -3,6 +3,7 @@ import { portalPageUrl, type PortalDiscoveryClient, type ScrapeIngestionReceipt 
 import type { PageCapture } from "./captureStore";
 import { listCaptureBatch } from "./listCaptureBatch";
 import { DEFAULT_INCREMENTAL_PAGE_CEILING } from "./pageBudget";
+import { looksLikeRefusal, PortalPausedError, reportPortalRefusal } from "./portalGate";
 import { EndOfResultsError, lastResultsPage } from "./resultPages";
 import { selectCities } from "./targetCities";
 import { collectorSettings, describeSettings, keepsArea, withMinArea, type CollectorSettings } from "./searchFilters";
@@ -74,9 +75,11 @@ export async function runPortalScrape(config: PortalCollectorConfig, args: reado
   const receipts: ScrapeIngestionReceipt[] = [];
   const committed: string[] = [];
   let failing = "the run";
+  let failingUrl: string | undefined;
   try {
     for (const [index, city] of cities.entries()) {
       failing = city.city;
+      failingUrl = city.url;
       const session = await dependencies.client.beginPortalDiscovery({ source: config.source, deep, maxPages, cities: [{ label: city.city, url: city.url }] });
       if (index === 0) {
         if (session.bootstrap) dependencies.log(`No ${config.label} snapshot yet; automatically bootstrapping a deep discovery crawl.`);
@@ -128,6 +131,9 @@ export async function runPortalScrape(config: PortalCollectorConfig, args: reado
       dependencies.log(`  committed ${city.city}: ${effect.added} new, ${effect.updated} refreshed${receipt.replayed ? " (already committed)" : ""}`);
     }
   } catch (error) {
+    // A refusal seen inside the page (a verification page, an in-page request) pauses the portal for later stages too.
+    const message = error instanceof Error ? error.message : String(error);
+    if (failingUrl && !(error instanceof PortalPausedError) && looksLikeRefusal(message)) await reportPortalRefusal(failingUrl, message);
     if (receipts.length) {
       dependencies.log(`\nKept the ${committed.join(", ")} commit(s); ${failing} failed and the run stopped there.`);
       logCommittedCities(dependencies.log, `${config.label} listings`, "overlaps", receipts, pagesFetched);

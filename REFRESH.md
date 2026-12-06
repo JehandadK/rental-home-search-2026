@@ -128,6 +128,38 @@
   the `PLAYWRIGHT_CDP_URL` to pass them. From a worktree, point
   `PLAYWRIGHT_USER_DATA_DIR` at the main checkout's `.context/athome-profile`.
 
+## Portal gate: one pause and one pace per portal
+
+Every page load goes through `src/collectors/shared/portalGate.ts` (wired into
+`createBridge`), which keeps one record per portal host in
+`.context/portal-gate.json` (gitignored, per checkout). It makes the collectors
+ask a portal less; it never works around a refusal.
+
+- **Pace.** Loads to one host start at least 1.5 s apart plus up to 1 s at
+  random, across tabs, stages and processes. A collector whose own delay is
+  already longer waits no more. `PORTAL_MIN_INTERVAL_MS` overrides it.
+- **Pause.** HTTP 403 or 429, a 503 that names `Retry-After`, a verification or
+  busy page the availability check stops on, a list collector stopping on a
+  verification page or an in-page 403/429, and a detail breaker trip all pause
+  the host: for `Retry-After` when the portal sends it (ten minutes at least),
+  else one hour, doubling on each repeat up to a day. Until then every other
+  collector process is refused before it sends anything (`PortalPausedError`):
+  a list stage fails fast, the detail stages report `paused until …` without
+  per-ad backoff, and the availability stage marks that portal's ads not
+  visited without spending page loads. Before this, each stage kept its own
+  pause, so the availability stage or the next refresh could walk into a block
+  the list stage had just met.
+- **The process that saw the refusal** keeps its adapter's rules (stop, or wait
+  for a person with `ATHOME_VERIFY_WAIT_SECONDS`). A page that then loads
+  normally there, or a check passed by hand during the wait, lifts the pause.
+- `npm run portals` lists the pauses; `npm run portals -- --clear <host>` (or
+  `all`) lifts one after the portal answers a person normally again, e.g. after
+  passing its check in `npm run browser`. `npm run refresh:status` and the start
+  of `npm run refresh` name paused portals. `PORTAL_GATE=off` turns the gate off.
+- In-page requests (AtHome's AJAX paging, UR's API) are not paced by the gate;
+  their collectors' own delays apply. A missing page (404) or a server error
+  (500, 503 without `Retry-After`) is not a refusal and pauses nothing.
+
 ## Rented-out detection
 
 A property is **rented out** when every portal ad we know for it has been seen

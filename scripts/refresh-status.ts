@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { REFRESH_LOCK_PATH, readRefreshLedger, type RefreshRunRecord } from "../src/refresh/refreshLedger";
+import { portalGate } from "../src/collectors/shared/portalGate";
 
 const argv = process.argv.slice(2);
 const limitFlag = argv.indexOf("--limit");
@@ -32,6 +33,12 @@ if (existsSync(REFRESH_LOCK_PATH)) {
   } catch {
     console.log("Active refresh lock exists (metadata unreadable).\n");
   }
+}
+
+const pauses = await portalGate().pauses();
+if (pauses.length) {
+  for (const pause of pauses) console.log(`Paused portal: ${pause.host} until ${formatTime(pause.until)} (${pause.reason})`);
+  console.log("Stages for a paused portal send nothing and fail fast. See `npm run portals`.\n");
 }
 
 if (!runs.length) {

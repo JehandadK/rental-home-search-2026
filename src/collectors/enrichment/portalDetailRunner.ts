@@ -11,6 +11,7 @@ import { withFileLock, writeJsonAtomically } from "../../node/jsonFile";
 import { BrowserUnavailableError } from "../shared/browserErrors";
 import { captureKey } from "../shared/captureStore";
 import { positiveInteger } from "../shared/pageBudget";
+import { PortalPausedError, reportPortalRefusal } from "../shared/portalGate";
 import {
   classifyPortalDetailPage, PORTAL_DETAIL_SITES, portalDetailBatch, sha256, validatePortalDetailCapture,
   type PortalDetailCapture, type PortalDetailPage,
@@ -132,6 +133,12 @@ async function runLocked(args: readonly string[], dependencies: PortalDetailDepe
         } catch (e) {
           // The local browser never started: no page was requested, so this is not the portal's doing.
           if (e instanceof BrowserUnavailableError) throw e;
+          // The portal is paused after a refusal another stage saw: nothing was sent, so no per-ad backoff.
+          if (e instanceof PortalPausedError) {
+            requests--;
+            blocked = { reason: e.reason, until: e.until };
+            continue;
+          }
           kind = "error";
           evidence = (e as Error).message.slice(0, 300);
         }
@@ -157,7 +164,10 @@ async function runLocked(args: readonly string[], dependencies: PortalDetailDepe
           item.retryAfter = new Date(at.getTime() + Math.min(HOUR * 2 ** (item.attempts - 1), 7 * DAY)).toISOString();
           // One source circuit breaker: never repeat requests into a challenge, a block,
           // an unknown page, or a browser that keeps failing to load pages.
-          if (kind !== "error") trip(item.error!);
+          if (kind !== "error") {
+            trip(item.error!);
+            await reportPortalRefusal(item.url, item.error!);
+          }
           else if (consecutiveErrors >= 2) trip(`repeated load errors: ${item.error}`);
         }
         await save();

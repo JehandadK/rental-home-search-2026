@@ -34,6 +34,7 @@ import {
 import type { EnrichedListing } from "../src/domain/types";
 import { NETWORK_STAGES, PARALLEL_COLLECTOR_STAGES, collectorGroup, niftyStageId, planRefresh, runLimited, stageEnv } from "../src/refresh/refreshPlan";
 import { openSharedBrowser, type SharedBrowser } from "../src/collectors/shared/sharedBrowser";
+import { portalGate } from "../src/collectors/shared/portalGate";
 import { TARGET_CITIES } from "../src/collectors/shared/targetCities";
 import { DEFAULT_INCREMENTAL_PAGE_CEILING, positiveInteger } from "../src/collectors/shared/pageBudget";
 import { readWatchConfig } from "../src/collectors/availability/watchConfig";
@@ -357,6 +358,11 @@ try {
       continue;
     }
     queue.push({ definition, stage });
+  }
+  if (queue.some(({ stage }) => NETWORK_STAGES.has(stage.id))) {
+    for (const pause of await portalGate().pauses()) {
+      console.warn(`${pause.host} is paused until ${pause.until} after ${pause.reason}: its stages send nothing and fail fast (\`npm run portals\`).`);
+    }
   }
   if (separateBrowsers) delete process.env.PLAYWRIGHT_CDP_URL;
   else if (!process.env.PLAYWRIGHT_CDP_URL && queue.some(({ stage }) => NETWORK_STAGES.has(stage.id))) {

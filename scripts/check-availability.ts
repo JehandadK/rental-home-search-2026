@@ -34,6 +34,7 @@ import { selectCandidates } from "../src/collectors/availability/selectCandidate
 import { selectWatchlist, type WatchCandidate } from "../src/collectors/availability/watchlist";
 import { readWatchConfig } from "../src/collectors/availability/watchConfig";
 import { VisitGuard } from "../src/collectors/availability/visitGuard";
+import { PortalPausedError, reportPortalRefusal } from "../src/collectors/shared/portalGate";
 import { LISTINGS_FILE, REFERENCE_FILE, snapshotFromFiles } from "../src/api/snapshot";
 import { decodeRequest } from "../src/domain/recommend/request";
 import { recommend } from "../src/domain/recommend/pipeline";
@@ -142,12 +143,20 @@ try {
     const check = await checkProperty(withAvailability(listing, known), known, {
       visit: async (ad) => {
         guard.admit(ad.source);
-        return visitor.visit(ad);
+        try { return await visitor.visit(ad); }
+        catch (error) {
+          if (!(error instanceof PortalPausedError)) throw error;
+          // Another stage or an earlier run was refused by this portal: nothing was sent.
+          guard.refuse(ad.source, `an earlier refusal (${error.reason}), until ${error.until}`);
+          throw new Error(`not visited: ${ad.source} paused until ${error.until}`);
+        }
       },
       now: () => new Date().toISOString(), delayMs: 2_000,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     }, { portals: scope, stopAtLive: delisting });
     guard.record(check.ads);
+    // A verification or busy page pauses the portal for later stages and the next run as well.
+    for (const ad of check.ads) if (/^verification or busy page/.test(ad.evidence)) await reportPortalRefusal(ad.url, ad.evidence);
     await recordAvailability(check.records);
     recorded += check.records.length;
     checked++;

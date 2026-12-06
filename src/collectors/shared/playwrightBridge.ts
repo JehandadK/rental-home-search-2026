@@ -20,7 +20,7 @@ import { BrowserUnavailableError } from "./browserErrors";
 
 // playwright-core is resolved at runtime (not a project dependency), so type only what is used.
 interface Page {
-  goto(url: string, options: { waitUntil: "load" | "domcontentloaded" | "commit"; timeout: number }): Promise<{ status(): number } | null>;
+  goto(url: string, options: { waitUntil: "load" | "domcontentloaded" | "commit"; timeout: number }): Promise<{ status(): number; headers?(): Record<string, string> } | null>;
   evaluate(expression: string): Promise<unknown>;
   url(): string;
   close(): Promise<void>;
@@ -141,12 +141,12 @@ export class PlaywrightBridge {
           await page.close().catch(() => undefined);
           throw error;
         }
-        return { tab: { id, url: page.url() }, httpStatus: response?.status() } as T;
+        return { tab: { id, url: page.url() }, httpStatus: response?.status(), retryAfter: response?.headers?.()["retry-after"] } as T;
       }
       case "navigate": {
         const page = this.page(params);
         const response = await page.goto(String(params.url), { waitUntil, timeout });
-        return { tab: { id: Number(params.tabId), url: page.url() }, httpStatus: response?.status() } as T;
+        return { tab: { id: Number(params.tabId), url: page.url() }, httpStatus: response?.status(), retryAfter: response?.headers?.()["retry-after"] } as T;
       }
       case "evaluate": {
         try {
