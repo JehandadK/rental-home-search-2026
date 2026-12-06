@@ -9,6 +9,7 @@ import type { EnrichedListing } from "../../domain/types";
 import type { ScoredRow } from "../../domain/scoring";
 import type { MarketEstimate } from "../../domain/marketRent";
 import { ListingTable } from "./ListingTable";
+import { createHoverStore } from "../lib/hoverStore";
 import { resetUnavailablePhotos } from "./ListingPhoto";
 
 // jsdom implements neither scrollIntoView nor Element.scrollTo; the table uses
@@ -59,8 +60,7 @@ const renderTable = (items: ScoredRow[], over: Partial<Parameters<typeof Listing
     <ListingTable
       items={items}
       onRemove={() => {}}
-      hovered={null}
-      onHover={() => {}}
+      hover={createHoverStore()}
       selected={null}
       onSelect={() => {}}
       onCenterMap={() => {}}
@@ -107,15 +107,17 @@ describe("ListingTable", () => {
       makeRow({ name: "Soka Place", city: "Soka" }),
       makeRow({ name: "Koshigaya Place", city: "Koshigaya", rent: 70_000 }),
     ];
-    const onHover = vi.fn();
-    renderTable(rows, { onHover });
+    const hover = createHoverStore();
+    renderTable(rows, { hover });
 
     expect(screen.getByText("Soka Place")).toBeTruthy();
     expect(screen.getByText("Koshigaya Place")).toBeTruthy();
     expect(screen.getAllByText("Koshigaya").length).toBeGreaterThan(0);
 
     fireEvent.mouseEnter(screen.getByText("Soka Place").closest("tr")!);
-    expect(onHover).toHaveBeenCalledWith(listingKey(rows[0].listing));
+    expect(hover.get()).toBe(listingKey(rows[0].listing));
+    fireEvent.mouseLeave(screen.getByText("Soka Place").closest("tr")!);
+    expect(hover.get()).toBeNull();
   });
 
   it("lets users hide columns and persists the selection", () => {
@@ -165,10 +167,17 @@ describe("ListingTable", () => {
   });
 
   it("highlights the externally-hovered row", () => {
-    const rows = [makeRow({ name: "Highlighted" })];
-    renderTable(rows, { hovered: listingKey(rows[0].listing) });
+    const rows = [makeRow({ name: "Highlighted" }), makeRow({ name: "Left alone", rent: 90_000 })];
+    const hover = createHoverStore();
+    renderTable(rows, { hover });
     const row = screen.getByText("Highlighted").closest("tr")!;
+    expect(row.className).not.toMatch(/hovered/);
+    // The map hovering a home: the store changes, and only that row follows.
+    act(() => hover.set(listingKey(rows[0].listing)));
     expect(row.className).toMatch(/hovered/);
+    expect(screen.getByText("Left alone").closest("tr")!.className).not.toMatch(/hovered/);
+    act(() => hover.set(null));
+    expect(row.className).not.toMatch(/hovered/);
   });
 
   it("marks the selected row and reports clicks", () => {
@@ -443,10 +452,106 @@ describe("ListingTable score evidence", () => {
     const { rerender } = renderTable([makeRow({ name: "Only one" })], { emptyState: <p>Nothing here</p> });
     expect(screen.queryByText("Nothing here")).toBeNull();
     rerender(
-      <ListingTable items={[]} onRemove={() => {}} hovered={null} onHover={() => {}} selected={null}
+      <ListingTable items={[]} onRemove={() => {}} hover={createHoverStore()} selected={null}
         onSelect={() => {}} onCenterMap={() => {}} marks={{}} onSetMark={() => {}} emptyState={<p>Nothing here</p>} />,
     );
     expect(screen.getByText("Nothing here")).toBeTruthy();
+  });
+});
+
+describe("ListingTable keyboard, paging and scrolling", () => {
+  const props = { onRemove: () => {}, onSelect: () => {}, onCenterMap: () => {}, marks: {}, onSetMark: () => {} };
+
+  it("sorts from a button in the heading and says how the column is sorted", () => {
+    renderTable([makeRow({ name: "Dear", rent: 150_000 }), makeRow({ name: "Cheap", rent: 60_000 })]);
+    const heading = (name: RegExp) => screen.getByRole("columnheader", { name });
+    expect(heading(/^Score/).getAttribute("aria-sort")).toBe("descending");
+    expect(heading(/^Rent/).getAttribute("aria-sort")).toBeNull();
+
+    fireEvent.click(within(heading(/^Rent/)).getByRole("button"));
+    expect(heading(/^Rent/).getAttribute("aria-sort")).toBe("ascending");
+    expect(heading(/^Score/).getAttribute("aria-sort")).toBeNull();
+    const names = () => screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("button", { expanded: false })[0].textContent);
+    expect(names()).toEqual(["Cheap", "Dear"]);
+
+    fireEvent.click(within(heading(/^Rent/)).getByRole("button"));
+    expect(heading(/^Rent/).getAttribute("aria-sort")).toBe("descending");
+    expect(names()).toEqual(["Dear", "Cheap"]);
+  });
+
+  it("opens a row's details from a button, so the keyboard can", () => {
+    const onSelect = vi.fn();
+    const rows = [makeRow({ name: "Keyboard home" })];
+    renderTable(rows, { onSelect });
+    const opener = screen.getByRole("button", { name: "Keyboard home" });
+    expect(opener.getAttribute("aria-expanded")).toBe("false");
+    // Enter or Space on a focused button is a click.
+    fireEvent.click(opener);
+    expect(opener.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText("Move-in costs")).toBeTruthy();
+    expect(onSelect).toHaveBeenCalledWith(listingKey(rows[0].listing));
+    fireEvent.click(opener);
+    expect(screen.queryByText("Move-in costs")).toBeNull();
+  });
+
+  it("keeps the rows asked for when the homes change, and starts over on a new sort", () => {
+    const many = Array.from({ length: 150 }, (_, i) => makeRow({ name: `Home ${i}`, rent: 60_000 + i * 100 }));
+    const hover = createHoverStore();
+    const { rerender } = render(<ListingTable items={many} hover={hover} selected={null} {...props} />);
+    const homes = () => screen.getAllByRole("row").length - 1;
+    expect(homes()).toBe(100);
+    fireEvent.click(screen.getByRole("button", { name: /Show next 50/ }));
+    expect(homes()).toBe(150);
+
+    // The same homes as a new array, as after an ad is marked gone or a weight moves.
+    rerender(<ListingTable items={[...many]} hover={hover} selected={null} {...props} />);
+    expect(homes()).toBe(150);
+
+    fireEvent.click(within(screen.getByRole("columnheader", { name: /^Rent/ })).getByRole("button"));
+    expect(homes()).toBe(100);
+  });
+
+  it("scrolls to a selection once, not again when the rows change behind it", () => {
+    const scrollTo = vi.spyOn(window.HTMLElement.prototype, "scrollTo");
+    const rows = [makeRow({ name: "First" }), makeRow({ name: "Second", rent: 90_000 })];
+    const hover = createHoverStore();
+    const selected = listingKey(rows[1].listing);
+    const { rerender } = render(<ListingTable items={rows} hover={hover} selected={selected} {...props} />);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+
+    rerender(<ListingTable items={[...rows]} hover={hover} selected={selected} {...props} marks={{ [selected]: "shortlisted" }} />);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+
+    rerender(<ListingTable items={[...rows]} hover={hover} selected={listingKey(rows[0].listing)} {...props} />);
+    expect(scrollTo).toHaveBeenCalledTimes(2);
+    scrollTo.mockRestore();
+  });
+
+  it("removes a custom listing by its key, after asking, from a labelled button", () => {
+    const onRemove = vi.fn();
+    const rows = [makeRow({ name: "My own", source: "manual" }), makeRow({ name: "My own", source: "manual", address: "埼玉県越谷市", rent: 88_000 })];
+    renderTable(rows, { onRemove });
+    const buttons = screen.getAllByRole("button", { name: "Remove custom listing My own" });
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0].getAttribute("type")).toBe("button");
+
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(buttons[0]);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(onRemove).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(buttons[0]);
+    // Sorted by score, so which of the two is first is not fixed: the key is that row's own.
+    const removed = rows.find(({ listing }) => listing.address === buttons[0].closest("td")!.getAttribute("title"));
+    expect(onRemove.mock.calls).toEqual([[listingKey(removed!.listing)]]);
+    confirm.mockRestore();
+  });
+
+  it("dates a sold home by the day in Japan", () => {
+    // 23:30 UTC on the 5th is already the 6th in Japan.
+    renderTable([makeRow({ name: "Gone home", status: "sold", soldAt: "2026-12-05T23:30:00.000Z" })]);
+    expect(screen.getByText("SOLD").getAttribute("title")).toBe("No longer advertised since 2026-12-06");
   });
 });
 

@@ -2,7 +2,7 @@
  * Ranked results table. Click a row to expand the per-parameter score
  * breakdown; click a column header to sort by that parameter's raw value.
  */
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { SCORE_PARAMETERS } from "../../domain/scoringConfig";
 import { scoreColor, scoreCoverage, sharedGaps, type ListingScore, type ScorePart } from "../../domain/scoring";
 import {
@@ -32,6 +32,8 @@ import type { ScoreParameterKey, ScoringCriterionKey, SourceListingReference } f
 import { decodeHiddenColumns } from "../userState/decoders";
 import { USER_STATE_KEYS } from "../userState/store";
 import { useUserStateStore } from "../userState/UserStateContext";
+import { japanDay } from "../lib/dates";
+import { useIsHovered, type HoverStore } from "../lib/hoverStore";
 import { ListingThumb, PhotoGallery } from "./ListingPhoto";
 import { NoteEditor } from "./NoteEditor";
 import { InquiryDraft } from "./InquiryDraft";
@@ -40,9 +42,10 @@ import appStyles from "../App.module.css";
 
 interface Props {
   items: ScoredRow[];
-  onRemove: (name: string) => void;
-  hovered: string | null;
-  onHover: (key: string | null) => void;
+  /** Remove the custom listing shown under this listingKey. */
+  onRemove: (key: string) => void;
+  /** The home under the pointer, shared with the map; only the rows it names re-render. */
+  hover: HoverStore;
   selected: string | null;
   onSelect: (key: string | null) => void;
   onCenterMap: (key: string, lat: number, lon: number) => void;
@@ -227,8 +230,7 @@ function stayTitle(cost: StayCost): string {
 export const ListingTable = memo(function ListingTable({
   items,
   onRemove,
-  hovered,
-  onHover,
+  hover,
   selected,
   onSelect,
   onCenterMap,
@@ -262,7 +264,6 @@ export const ListingTable = memo(function ListingTable({
   // startup. Render the first useful slice, then opt into more as needed.
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const selectedRowRef = useRef<HTMLTableRowElement>(null);
   const { moveIn, includeParking } = costBasis;
 
   /** Monthly outlay and 2-year cost per listing, for the cost columns and their sort. */
@@ -299,32 +300,48 @@ export const ListingTable = memo(function ListingTable({
       }
       return (sortKey === "score" ? -diff : diff) * (ascending ? -1 : 1);
     });
-  }, [items, sortKey, ascending, marks, stayCosts, market]);
+    // Marks and market estimates reorder the rows only when sorting by them:
+    // a decision or a late estimate must not reshuffle a table sorted by score.
+  }, [items, sortKey, ascending, sortKey === "mark" ? marks : null, sortKey === "monthly" || sortKey === "stay" ? stayCosts : null, sortKey === "market" ? market : null]);
 
   // Only a *selection* (a click on the map) scrolls the table — and only the
   // table's own container, never the page. Hover never scrolls anything.
+  // Each selection scrolls once. The rows change for many unrelated reasons (a
+  // mark, a weight, a late market estimate), and none of those may move the
+  // table under the reader.
+  const scrolledTo = useRef<string | null>(null);
   useEffect(() => {
-    if (!selected) return;
-    // A map selection may rank below the first 100 rendered rows. Expand just
+    if (!selected) {
+      scrolledTo.current = null;
+      return;
+    }
+    if (scrolledTo.current === selected) return;
+    // A map selection may rank below the rows rendered so far. Expand just
     // far enough to mount it before attempting the scroll.
     const selectedIndex = sorted.findIndex(({ listing }) => listingKey(listing) === selected);
     if (selectedIndex >= visibleCount) {
       setVisibleCount(Math.ceil((selectedIndex + 1) / PAGE_SIZE) * PAGE_SIZE);
       return;
     }
-    const row = selectedRowRef.current;
+    scrolledTo.current = selected;
     const container = scrollRef.current;
+    const row = container?.querySelector<HTMLTableRowElement>("tr[data-selected]");
     if (!row || !container) return;
     const rowTop = row.offsetTop - container.offsetTop;
     const target = rowTop - container.clientHeight / 2 + row.clientHeight / 2;
     container.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
   }, [selected, sorted, visibleCount]);
 
-  useEffect(() => setVisibleCount(PAGE_SIZE), [items, sortKey, ascending]);
+  // A new sort order starts from its first page. A change to the rows does
+  // not: marking an ad gone or moving a weight must not fold away the rows
+  // the reader had asked for.
+  useEffect(() => setVisibleCount(PAGE_SIZE), [sortKey, ascending]);
 
   // Without storage the table stays customizable; the choice just won't
   // carry into the next browser session.
-  useEffect(() => userState.write(USER_STATE_KEYS.hiddenColumns, [...hiddenColumns]), [userState, hiddenColumns]);
+  useEffect(() => {
+    userState.write(USER_STATE_KEYS.hiddenColumns, [...hiddenColumns]);
+  }, [userState, hiddenColumns]);
 
   // Hovering a map marker updates this component frequently. Cache the slice
   // so those transient renders reuse the same row array.
@@ -343,8 +360,6 @@ export const ListingTable = memo(function ListingTable({
     });
   }, [visible]);
   const shows = (key: ColumnKey) => !hiddenColumns.has(key);
-  // Portal ads ordered by preference (athome → suumo → nifty), all retained.
-  const referencesFor = portalReferences;
   const toggleColumn = (key: ColumnKey) => {
     setHiddenColumns((current) => {
       const next = new Set(current);
@@ -365,7 +380,26 @@ export const ListingTable = memo(function ListingTable({
     }
   };
 
-  const sortMark = (key: SortKey) => (key === sortKey ? (ascending ? " ▲" : " ▼") : "");
+  const toggleExpanded = useCallback((key: string) => setExpanded((current) => (current === key ? null : key)), []);
+
+  /** A sortable column's heading: a real button, so it takes the keyboard, and says how it is sorted. */
+  const sortHeader = (key: SortKey, label: string, title?: string) => {
+    // Scores read best first; every other column reads smallest first until reversed.
+    const valuesAscending = key === "score" ? ascending : !ascending;
+    return (
+      <th
+        key={key}
+        title={title}
+        aria-sort={key === sortKey ? (valuesAscending ? "ascending" : "descending") : undefined}
+        onClick={() => toggleSort(key)}
+      >
+        {/* No handler of its own: pressing it is a click on the heading, whose whole cell stays clickable. */}
+        <button type="button" className={styles.sortButton}>
+          {label}{key === sortKey ? (ascending ? " ▲" : " ▼") : ""}
+        </button>
+      </th>
+    );
+  };
   const compareFull = compare.length >= MAX_COMPARE;
 
   return (
@@ -420,82 +454,176 @@ export const ListingTable = memo(function ListingTable({
               {shows("photo") && <th className={styles.photoCell} aria-label="Photo" />}
               <th className={styles.left}>Name</th>
               {shows("city") && <th>City</th>}
-              {shows("mark") && (
-                <th
-                  onClick={() => toggleSort("mark")}
-                  title="Your decision (shortlist, taken, …) — click to group by it"
-                >
-                  Decision{sortMark("mark")}
-                </th>
-              )}
+              {shows("mark") && sortHeader("mark", "Decision", "Your decision (shortlist, taken, …) — click to group by it")}
               {shows("compare") && onToggleCompare && (
                 <th title={`Pin up to ${MAX_COMPARE} homes to compare side by side`}>Compare</th>
               )}
-              {shows("score") && <th onClick={() => toggleSort("score")}>Score{sortMark("score")}</th>}
-              {shows("monthly") && (
-                <th
-                  onClick={() => toggleSort("monthly")}
-                  title={`What leaves your account each month: rent incl. 管理費, listed monthly extras${includeParking ? ", and parking" : ""}`}
-                >
-                  Monthly{sortMark("monthly")}
-                </th>
+              {shows("score") && sortHeader("score", "Score")}
+              {shows("monthly") && sortHeader(
+                "monthly",
+                "Monthly",
+                `What leaves your account each month: rent incl. 管理費, listed monthly extras${includeParking ? ", and parking" : ""}`,
               )}
-              {shows("stay") && (
-                <th
-                  onClick={() => toggleSort("stay")}
-                  title={`Cost of a ${STAY_MONTHS}-month stay: sunk move-in money + ${STAY_MONTHS} × monthly. Refundable deposit and 更新料 excluded.`}
-                >
-                  2-yr cost{sortMark("stay")}
-                </th>
+              {shows("stay") && sortHeader(
+                "stay",
+                "2-yr cost",
+                `Cost of a ${STAY_MONTHS}-month stay: sunk move-in money + ${STAY_MONTHS} × monthly. Refundable deposit and 更新料 excluded.`,
               )}
-              {shows("market") && (
-                <th
-                  onClick={() => toggleSort("market")}
-                  title="The asking rent against what similar homes nearby ask (same size, age, station walk and neighbourhood). Click to put the best deals first. An estimate: expand a row to see the homes it is based on."
-                >
-                  vs market{sortMark("market")}
-                </th>
+              {shows("market") && sortHeader(
+                "market",
+                "vs market",
+                "The asking rent against what similar homes nearby ask (same size, age, station walk and neighbourhood). Click to put the best deals first. An estimate: expand a row to see the homes it is based on.",
               )}
-              {SCORE_PARAMETERS.map((meta) => shows(meta.key) && (
-                <th key={meta.key} title={meta.description} onClick={() => toggleSort(meta.key)}>
-                  {meta.label}
-                  {sortMark(meta.key)}
-                </th>
-              ))}
+              {SCORE_PARAMETERS.map((meta) => shows(meta.key) && sortHeader(meta.key, meta.label, meta.description))}
               {shows("links") && <th>Links</th>}
             </tr>
           </thead>
           <tbody>
-            {visible.map(({ listing, score }, index) => {
-              const key = listingKey(listing);
-              const rowKey = rowKeys[index];
-              const isHover = key === hovered;
-              const isSelected = key === selected;
-              const sold = isSold(listing);
-              const rentedOut = isRentedOut(listing);
-              const likelyRented = !rentedOut && isLikelyRented(listing);
-              const ur = isUrListing(listing);
-              const fresh = isNewListing(listing, now, newWithinDays);
-              const mark = marks[key];
-              const ruledOut = isRuledOut(mark);
-              const portals = referencesFor(listing);
-              const note = notes[key];
-              const comparing = compare.includes(key);
-              const cost = stayCosts.get(listing)!;
-              const estimate = market.get(key);
-              const deal = marketVerdict(estimate) === "deal";
+            {visible.map((row, index) => {
+              const key = listingKey(row.listing);
               return (
-              <Fragment key={rowKey}>
+                <ListingRow
+                  key={rowKeys[index]}
+                  row={row}
+                  listingKey={key}
+                  index={index}
+                  hover={hover}
+                  selected={key === selected}
+                  expanded={key === expanded}
+                  fresh={isNewListing(row.listing, now, newWithinDays)}
+                  mark={marks[key]}
+                  note={notes[key]}
+                  comparing={compare.includes(key)}
+                  compareFull={compareFull}
+                  cost={stayCosts.get(row.listing)!}
+                  estimate={market.get(key)}
+                  rankMove={rankMoves.get(key)}
+                  hiddenColumns={hiddenColumns}
+                  columnCount={visibleColumnCount}
+                  marketGaps={marketGaps}
+                  newWithinDays={newWithinDays}
+                  moveIn={moveIn}
+                  onSelect={onSelect}
+                  onToggleExpanded={toggleExpanded}
+                  onCenterMap={onCenterMap}
+                  onSetMark={onSetMark}
+                  onMarkAd={onMarkAd}
+                  onSetNote={onSetNote}
+                  onToggleCompare={onToggleCompare}
+                  onRemove={onRemove}
+                />
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {visible.length < sorted.length && (
+        <button
+          type="button"
+          className={styles.loadMore}
+          onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
+        >
+          Show next {Math.min(PAGE_SIZE, sorted.length - visible.length)} · {sorted.length - visible.length} remaining
+        </button>
+      )}
+      <p className={styles.sources}>
+        Sources: listings SUUMO · geography OpenStreetMap (ODbL) · boundaries and rail stations 国土数値情報 (MLIT: 行政区域 N03, 鉄道 N02) · geocoding GSI Japan.
+        Walk minutes are straight-line × detour factor ÷ walk speed, except the station
+        time which prefers the agent-listed 徒歩分. Kindergarten column is the nearest
+        幼稚園/こども園 unless daycare inclusion is enabled.
+      </p>
+    </section>
+  );
+});
+
+/** Everything one row shows. Plain values and stable callbacks, so a row re-renders only when its own home changes. */
+interface RowProps {
+  row: ScoredRow;
+  listingKey: string;
+  index: number;
+  hover: HoverStore;
+  selected: boolean;
+  expanded: boolean;
+  fresh: boolean;
+  mark: ListingMark | undefined;
+  note: NoteMap[string] | undefined;
+  comparing: boolean;
+  compareFull: boolean;
+  cost: StayCost;
+  estimate: MarketEstimate | undefined;
+  rankMove: number | undefined;
+  hiddenColumns: ReadonlySet<ColumnKey>;
+  columnCount: number;
+  marketGaps: ReadonlySet<ScoringCriterionKey>;
+  newWithinDays: number;
+  moveIn: CostBasis["moveIn"];
+  onSelect: Props["onSelect"];
+  onToggleExpanded: (key: string) => void;
+  onCenterMap: Props["onCenterMap"];
+  onSetMark: Props["onSetMark"];
+  onMarkAd: Props["onMarkAd"];
+  onSetNote: Props["onSetNote"];
+  onToggleCompare: Props["onToggleCompare"];
+  onRemove: Props["onRemove"];
+}
+
+/**
+ * One home's row and, when open, its details. Memoised: the table re-renders
+ * for every mark, note and hover, and without this each of those redrew all
+ * the rows on screen.
+ */
+const ListingRow = memo(function ListingRow({
+  row,
+  listingKey: key,
+  index,
+  hover,
+  selected: isSelected,
+  expanded,
+  fresh,
+  mark,
+  note,
+  comparing,
+  compareFull,
+  cost,
+  estimate,
+  rankMove,
+  hiddenColumns,
+  columnCount,
+  marketGaps,
+  newWithinDays,
+  moveIn,
+  onSelect,
+  onToggleExpanded,
+  onCenterMap,
+  onSetMark,
+  onMarkAd,
+  onSetNote,
+  onToggleCompare,
+  onRemove,
+}: RowProps) {
+  const { listing, score } = row;
+  const isHover = useIsHovered(hover, key);
+  const shows = (column: ColumnKey) => !hiddenColumns.has(column);
+  const sold = isSold(listing);
+  const rentedOut = isRentedOut(listing);
+  const likelyRented = !rentedOut && isLikelyRented(listing);
+  const ur = isUrListing(listing);
+  const ruledOut = isRuledOut(mark);
+  // Portal ads ordered by preference (athome → suumo → nifty), all retained.
+  const portals = portalReferences(listing);
+  const deal = marketVerdict(estimate) === "deal";
+  return (
+              <Fragment>
                 <tr
-                  ref={isSelected ? selectedRowRef : undefined}
+                  data-selected={isSelected ? "" : undefined}
                   className={`${styles.listing} ${isHover ? styles.hovered : ""} ${
                     isSelected ? styles.selected : ""
                   } ${sold || rentedOut || likelyRented ? styles.sold : ""} ${ruledOut ? styles.ruledOut : ""}`}
-                  onMouseEnter={() => onHover(key)}
-                  onMouseLeave={() => onHover(null)}
+                  onMouseEnter={() => hover.set(key)}
+                  onMouseLeave={() => hover.set(null)}
                   onClick={() => {
                     onSelect(key);
-                    setExpanded((cur) => (cur === key ? null : key));
+                    onToggleExpanded(key);
                   }}
                 >
                   {shows("locate") && (
@@ -525,7 +653,10 @@ export const ListingTable = memo(function ListingTable({
                     </td>
                   )}
                   <td className={`${styles.left} ${styles.name}`} title={listing.address}>
-                    {listing.name}
+                    {/* A button with no handler of its own: pressing it is a click on the row, so the details open from the keyboard too. */}
+                    <button type="button" className={styles.nameButton} aria-expanded={expanded}>
+                      {listing.name}
+                    </button>
                     {urEstateNameEn(urEstateCodeOf(listing)) && <small className={styles.nameEn}>{urEstateNameEn(urEstateCodeOf(listing))}</small>}
                     {fresh && (
                       <span className={styles.badgeNew} title={`First seen in the last ${newWithinDays} day${newWithinDays === 1 ? "" : "s"}`}>
@@ -543,7 +674,7 @@ export const ListingTable = memo(function ListingTable({
                     {sold && (
                       <span
                         className={styles.badgeSold}
-                        title={`No longer advertised${listing.soldAt ? ` since ${listing.soldAt.slice(0, 10)}` : ""}`}
+                        title={`No longer advertised${listing.soldAt ? ` since ${japanDay(listing.soldAt)}` : ""}`}
                       >
                         SOLD
                       </span>
@@ -587,11 +718,13 @@ export const ListingTable = memo(function ListingTable({
                     )}
                     {listing.source === "manual" && (
                       <button
+                        type="button"
                         className={styles.remove}
                         title="Remove this custom listing"
+                        aria-label={`Remove custom listing ${listing.name}`}
                         onClick={(e) => {
                           e.stopPropagation();
-                          onRemove(listing.name);
+                          if (window.confirm(`Remove the custom listing “${listing.name}”? This cannot be undone.`)) onRemove(key);
                         }}
                       >
                         ×
@@ -644,7 +777,7 @@ export const ListingTable = memo(function ListingTable({
                   {shows("score") && (
                     <td className={styles.scoreTd}>
                       <ScorePill score={score} ignore={marketGaps} />
-                      {rankMoves.has(key) && <RankMove places={rankMoves.get(key)!} />}
+                      {rankMove != null && <RankMove places={rankMove} />}
                     </td>
                   )}
                   {shows("monthly") && <td title={monthlyTitle(listing, cost)}>{formatMonthly(cost)}</td>}
@@ -704,11 +837,11 @@ export const ListingTable = memo(function ListingTable({
                     )}
                   </td>}
                 </tr>
-                {expanded === key && (
+                {expanded && (
                   <tr className={styles.detail}>
-                    <td colSpan={visibleColumnCount}>
+                    <td colSpan={columnCount}>
                       <Breakdown
-                        row={{ listing, score }}
+                        row={row}
                         moveIn={moveIn}
                         estimate={estimate}
                         viewingAt={note?.viewingAt ?? null}
@@ -720,27 +853,6 @@ export const ListingTable = memo(function ListingTable({
                   </tr>
                 )}
               </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      {visible.length < sorted.length && (
-        <button
-          type="button"
-          className={styles.loadMore}
-          onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
-        >
-          Show next {Math.min(PAGE_SIZE, sorted.length - visible.length)} · {sorted.length - visible.length} remaining
-        </button>
-      )}
-      <p className={styles.sources}>
-        Sources: listings SUUMO · geography OpenStreetMap (ODbL) · boundaries and rail stations 国土数値情報 (MLIT: 行政区域 N03, 鉄道 N02) · geocoding GSI Japan.
-        Walk minutes are straight-line × detour factor ÷ walk speed, except the station
-        time which prefers the agent-listed 徒歩分. Kindergarten column is the nearest
-        幼稚園/こども園 unless daycare inclusion is enabled.
-      </p>
-    </section>
   );
 });
 

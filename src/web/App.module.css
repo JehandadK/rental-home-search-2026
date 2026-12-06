@@ -174,3 +174,31 @@
     transition: none;
   }
 }
+
+/* Something the user must know: unsaved changes, or a column left empty by a failure. */
+.notice {
+  padding: 8px 12px;
+  border: 1px solid var(--rs-danger-ink);
+  border-radius: var(--rs-radius);
+  background: var(--rs-danger-wash);
+  color: var(--rs-danger-ink);
+  font-size: 13px;
+}
+
+.loading {
+  padding: 24px 16px;
+  color: var(--rs-muted);
+}
+
+/* Holds the map's place while its code arrives, so the table below does not jump. */
+.mapLoading {
+  min-height: min(calc((100vw - 380px) * 680 / 1100), calc(100vh - 60px));
+  color: var(--rs-muted);
+  font-size: 13px;
+}
+
+@media (max-width: 900px) {
+  .mapLoading {
+    min-height: calc(100vw * 680 / 1100);
+  }
+}

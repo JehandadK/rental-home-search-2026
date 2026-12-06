@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ReferenceDataSnapshot } from "../data-layer/contracts";
 import type { EnrichedListing } from "../domain/types";
@@ -257,5 +257,58 @@ describe("weight presets and empty results", () => {
     await renderApp(FIXTURE_REFERENCE, []);
     expect(screen.getByText("No listings to show yet.")).toBeTruthy();
     expect(screen.queryByText("No listings match these filters.")).toBeNull();
+  });
+});
+
+describe("the filters drawer at phone width", () => {
+  /** A matchMedia whose answer the test can change, as a rotation or resize would. */
+  function stubMatchMedia(initial: boolean) {
+    let matches = initial;
+    const listeners = new Set<() => void>();
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      get matches() { return matches; },
+      media: query,
+      addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+    })) as unknown as typeof window.matchMedia;
+    return {
+      set(next: boolean) {
+        matches = next;
+        act(() => listeners.forEach((listener) => listener()));
+      },
+      restore() { window.matchMedia = original; },
+    };
+  }
+
+  it("puts the rest of the page out of reach while open, and returns the focus to its button", async () => {
+    const media = stubMatchMedia(true);
+    try {
+      await renderApp(FIXTURE_REFERENCE);
+      const toggle = screen.getByRole("button", { name: /Filters & weights/ });
+      const header = screen.getByRole("banner");
+      const homes = screen.getByRole("heading", { name: /Ranked listings/ }).closest("section")!.parentElement!;
+      expect(header.hasAttribute("inert")).toBe(false);
+
+      fireEvent.click(toggle);
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Show \d+ homes$/ }));
+      expect(header.hasAttribute("inert")).toBe(true);
+      expect(homes.hasAttribute("inert")).toBe(true);
+      expect(toggle.hasAttribute("inert")).toBe(true);
+
+      // Rotated to a wide screen, the drawer is the ordinary sidebar: nothing is held back.
+      media.set(false);
+      expect(header.hasAttribute("inert")).toBe(false);
+      expect(homes.hasAttribute("inert")).toBe(false);
+      media.set(true);
+      expect(homes.hasAttribute("inert")).toBe(true);
+
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(header.hasAttribute("inert")).toBe(false);
+      expect(homes.hasAttribute("inert")).toBe(false);
+      expect(document.activeElement).toBe(toggle);
+    } finally {
+      media.restore();
+    }
   });
 });

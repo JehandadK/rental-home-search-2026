@@ -5,6 +5,8 @@
  */
 import { useEffect, useId, useRef, useState } from "react";
 import { formatViewing, type ListingNote, type NoteDraft } from "../../domain/notes";
+import { japanDay } from "../lib/dates";
+import { useSaveFailed } from "../userState/UserStateContext";
 import styles from "./NoteEditor.module.css";
 
 const SAVE_DELAY_MS = 500;
@@ -17,6 +19,7 @@ interface Props {
 
 export function NoteEditor({ note, onSave, className }: Props) {
   const id = useId();
+  const saveFailed = useSaveFailed();
   const [text, setText] = useState(note?.text ?? "");
   const [viewingAt, setViewingAt] = useState(note?.viewingAt ?? "");
   const saved = useRef<NoteDraft>({ text: note?.text ?? "", viewingAt: note?.viewingAt ?? null });
@@ -69,7 +72,9 @@ export function NoteEditor({ note, onSave, className }: Props) {
     <div className={`${styles.editor} ${className ?? ""}`} onClick={(e) => e.stopPropagation()}>
       <label htmlFor={`${id}-text`} className={styles.label}>
         📝 My notes
-        {note?.updatedAt && <small>saved {note.updatedAt.slice(0, 10)}</small>}
+        {saveFailed
+          ? <small role="alert">not saved: this browser's storage is full or blocked</small>
+          : note?.updatedAt && <small>saved {japanDay(note.updatedAt)}</small>}
       </label>
       <textarea
         id={`${id}-text`}

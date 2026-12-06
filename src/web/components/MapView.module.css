@@ -18,6 +18,15 @@
   touch-action: none;
 }
 
+/* The hovered home's marker, drawn over the map; the map canvas below takes the pointer. */
+.hoverCanvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background: none;
+  pointer-events: none;
+}
+
 .canvas.dragging {
   cursor: grabbing;
 }
