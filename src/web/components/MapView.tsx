@@ -306,7 +306,7 @@ const PLACE_ICON_MIN_PX_PER_KM = 30;
 const PLACE_CARD_WIDTH = 250;
 
 /** "8 min walk" / "徒歩8分", in the scoring's travel mode. */
-function travelMinutes(minutes: number, mode: "walk" | "bicycle", language: NameLanguage): string {
+export function travelMinutes(minutes: number, mode: "walk" | "bicycle", language: NameLanguage): string {
   const rounded = Math.round(minutes);
   if (language === "en") return `${rounded} min ${mode === "bicycle" ? "ride" : "walk"}`;
   return `${mode === "bicycle" ? "自転車" : "徒歩"}${rounded}分`;
@@ -1872,7 +1872,7 @@ function MapListingCard({
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
 /** The view that frames these listings, or the full map when they already fill it. */
-function fitView(
+export function fitView(
   items: readonly ScoredRow[],
   project: (lat: number, lon: number) => { x: number; y: number },
   maxFitScale: number,
@@ -1897,7 +1897,7 @@ function fitView(
 }
 
 /** Mouse client coords → canvas coordinate space (HEIGHT units tall, pre-DPR). */
-function canvasCoords(canvas: HTMLCanvasElement, clientX: number, clientY: number) {
+export function canvasCoords(canvas: HTMLCanvasElement, clientX: number, clientY: number) {
   const rect = canvas.getBoundingClientRect();
   const unitsPerPx = HEIGHT / rect.height;
   return {
@@ -1907,7 +1907,7 @@ function canvasCoords(canvas: HTMLCanvasElement, clientX: number, clientY: numbe
 }
 
 /** A usable ring scale: positive and finite (a zero detour factor makes it Infinity). */
-function ringsDrawable(metresPerMinute: number | undefined): metresPerMinute is number {
+export function ringsDrawable(metresPerMinute: number | undefined): metresPerMinute is number {
   return metresPerMinute != null && Number.isFinite(metresPerMinute) && metresPerMinute > 0;
 }
 
