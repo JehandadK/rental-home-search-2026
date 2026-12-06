@@ -150,6 +150,16 @@ describe("Nifty list-page ingestion", () => {
     await expect(readdir(store.backupDir)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("fails, and leaves the source unchanged, when the layout column has moved and every room parses to nothing", async () => {
+    await ingestNiftyListPage(service, capture);
+    const previous = await readFile(store.sourcePath("nifty"), "utf8");
+    // A column inserted before the layout: the parser's fourth cell is now the floor.
+    const moved = html.replace("<td></td><td></td><td>2階</td>", "<td></td><td></td><td>新着</td><td>2階</td>");
+    await expect(ingestNiftyListPage(service, { ...capture, page: 2, capturedAt: "2026-09-25T00:01:00.000Z", html: moved }))
+      .rejects.toThrow("1 of 1 nifty room rows show a 2+ room layout but none parsed");
+    expect(await readFile(store.sourcePath("nifty"), "utf8")).toBe(previous);
+  });
+
   it("never treats a page without family layouts as a complete snapshot or all-known page", async () => {
     await ingestNiftyListPage(service, capture);
     const previous = (await repository.readSource("nifty"))!;

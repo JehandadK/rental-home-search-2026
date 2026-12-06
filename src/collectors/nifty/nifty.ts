@@ -26,7 +26,8 @@ export function parseNiftyPage(html: string, city: string, year = new Date().get
       const body = $(tbody), cells = body.find("tr").first().children("td");
       const href = body.find('a[href*="detail_"]').first().attr("href");
       const layout = cells.eq(3).find("p").first().text().trim();
-      if (!href || Number(layout.match(/^\d+/)?.[0] ?? 0) < 2) return;
+      // A layout, not any text that starts with a digit: were the column to move, "2階" must not pass for one.
+      if (!href || Number(layout.normalize("NFKC").match(/^(\d+)\s*(?:S?L?D?K|R)/i)?.[1] ?? 0) < 2) return;
       const size = cells.eq(3).text().match(/([\d.]+)㎡/);
       const rentCells = body.find(".bukken-info-rent p");
       const baseRent = parseYen(rentCells.eq(0).text());
