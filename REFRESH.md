@@ -92,6 +92,12 @@
 - Collectors for different sources (SUUMO, AtHome, RoomSpot, UR, Nifty) run at the
   same time; the Nifty cities share `nifty.json`, so they run in order
   inside one group. `--concurrency N` caps it (`1` = fully sequential).
+- After the collectors and the Nifty import, **SUUMO details and the availability
+  check also run at the same time** (`PARALLEL_TAIL_STAGES` in
+  `src/refresh/refreshPlan.ts`). They write different files (the SUUMO source vs.
+  `data/availability.json` under its lock), `journal-compact` re-syncs the property
+  documents before the build, and the portal gate still paces each host across
+  both processes, so no portal is asked faster. `--concurrency 1` runs them in order.
 - Every portal page loads in a local Playwright Chromium (`src/collectors/shared/playwrightBridge.ts`),
   **headed** by default: Nifty and AtHome serve a wait/verification page to
   headless Chromium. `PLAYWRIGHT_HEADLESS=1` opts out; `PLAYWRIGHT_EXECUTABLE_PATH`

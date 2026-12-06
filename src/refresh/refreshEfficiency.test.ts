@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planRefresh, runLimited, NETWORK_STAGES, PARALLEL_COLLECTOR_STAGES, collectorGroup, stageEnv } from "./refreshPlan";
+import { planRefresh, runLimited, NETWORK_STAGES, PARALLEL_COLLECTOR_STAGES, collectorGroup, sequentialBatches, stageEnv } from "./refreshPlan";
 import { parseSummary } from "./refreshLedger";
 import { DEFAULT_INCREMENTAL_PAGE_CEILING, positiveInteger } from "../collectors/shared/pageBudget";
 import { addressKey, cachedGeocode, seedGeocodes } from "../collectors/enrichment/geocodeCache";
@@ -24,6 +24,13 @@ describe("efficient refresh", () => {
     expect([...planRefresh(run("athome"), true)]).toEqual(["athome", "detail-enrich", "data-build", "enrich", "web-data"]);
     expect([...planRefresh(run("availability"), true)]).toEqual(["availability", "web-data"]);
     expect(NETWORK_STAGES.has("availability")).toBe(true);
+  });
+  it("runs SUUMO details and the availability check together, and every other stage alone", () => {
+    const item = (id: string) => ({ stage: { id } });
+    const ids = (batches: { stage: { id: string } }[][]) => batches.map((batch) => batch.map(({ stage }) => stage.id));
+    expect(ids(sequentialBatches(["nifty-import", "detail-enrich", "availability", "journal-compact", "data-build"].map(item))))
+      .toEqual([["nifty-import"], ["detail-enrich", "availability"], ["journal-compact"], ["data-build"]]);
+    expect(ids(sequentialBatches(["availability", "web-data"].map(item)))).toEqual([["availability"], ["web-data"]]);
   });
   it("takes a stage's own summary line from its output", () => {
     expect(parseSummary("listed  Home\nStage summary: 12 page loads · 9 homes checked\n")).toBe("12 page loads · 9 homes checked");

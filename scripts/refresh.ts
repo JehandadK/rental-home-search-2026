@@ -37,7 +37,7 @@ import {
   type RefreshStageRecord,
 } from "../src/refresh/refreshLedger";
 import type { EnrichedListing } from "../src/domain/types";
-import { NETWORK_STAGES, PARALLEL_COLLECTOR_STAGES, collectorGroup, niftyStageId, planRefresh, retryDecision, runLimited, stageEnv } from "../src/refresh/refreshPlan";
+import { NETWORK_STAGES, PARALLEL_COLLECTOR_STAGES, collectorGroup, niftyStageId, planRefresh, retryDecision, runLimited, sequentialBatches, stageEnv } from "../src/refresh/refreshPlan";
 import { StageProcesses } from "../src/refresh/stageProcesses";
 import { detailFrom, ledgerLogPath, openStageLog, pruneStageLogs, stageLogPath } from "../src/refresh/stageLogs";
 import { openSharedBrowser, type SharedBrowser } from "../src/collectors/shared/sharedBrowser";
@@ -444,12 +444,16 @@ try {
   }
   const sequential = queue.filter(({ stage }) => !PARALLEL_COLLECTOR_STAGES.has(stage.id));
   // The window closes once the last portal stage is done, not after the local build.
-  const lastNetwork = sequential.map(({ stage }) => NETWORK_STAGES.has(stage.id)).lastIndexOf(true);
+  // SUUMO details and the availability check are adjacent portal stages that run together (a batch of
+  // one for every other stage); `--concurrency 1` keeps them one after the other.
+  const batches = sequentialBatches(sequential);
+  const lastNetwork = batches.map((batch) => batch.some(({ stage }) => NETWORK_STAGES.has(stage.id))).lastIndexOf(true);
   if (lastNetwork < 0) await closeSharedBrowser();
-  for (const [index, { definition, stage }] of sequential.entries()) {
-    const { ok } = await executeStage(definition, stage, activeRun);
+  for (const [index, batch] of batches.entries()) {
+    if (batch.length > 1 && concurrency > 1) console.log(`Running ${batch.length} stages in parallel: ${batch.map(({ stage }) => stage.id).join(", ")}`);
+    const results = await runLimited(batch, concurrency, ({ definition, stage }) => executeStage(definition, stage, activeRun!));
     if (index === lastNetwork) await closeSharedBrowser();
-    if (!ok && !isRecoverable(definition, stage.exitCode)) {
+    if (batch.some(({ definition, stage }, i) => !results[i].ok && !isRecoverable(definition, stage.exitCode))) {
       mandatoryFailure = true;
       break;
     }

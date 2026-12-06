@@ -40,6 +40,26 @@ export function planRefresh(stages: readonly RefreshStageRecord[], resume: boole
 export const PARALLEL_COLLECTOR_STAGES = new Set(["suumo", "athome", "roomspot", "ur", ...NIFTY_CITY_STAGES]);
 
 /**
+ * The two portal stages after the collectors. SUUMO details write the SUUMO source file; the
+ * availability check reads the last build's listings and writes data/availability.json (under its
+ * lock) and the property documents, which `journal-compact` syncs again before the build. Neither
+ * reads what the other writes, and the portal gate paces each host across processes, so they run
+ * at the same time.
+ */
+export const PARALLEL_TAIL_STAGES = new Set(["detail-enrich", "availability"]);
+
+/** Split the post-collector stages into runs: adjacent tail stages share a batch, every other stage is alone. */
+export function sequentialBatches<T extends { stage: { id: string } }>(items: readonly T[]): T[][] {
+  const batches: T[][] = [];
+  for (const item of items) {
+    const last = batches.at(-1);
+    if (last && PARALLEL_TAIL_STAGES.has(item.stage.id) && PARALLEL_TAIL_STAGES.has(last[0].stage.id)) last.push(item);
+    else batches.push([item]);
+  }
+  return batches;
+}
+
+/**
  * Stages that write the same source file (the Nifty cities share nifty.json)
  * must not commit at the same time: the store's revision check rejects the loser.
  * They form one group that runs in order; different groups run concurrently.
