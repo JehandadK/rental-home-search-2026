@@ -122,10 +122,20 @@ export function withAvailability<T extends RawListing>(listing: T, records: Avai
   return changed ? { ...listing, sourceListings: merged } : listing;
 }
 
+/**
+ * The calendar day in Japan of an ISO instant. Checks are stamped in UTC, so
+ * one made before 09:00 Japan time carries the previous day's UTC date.
+ * Text that is not an instant is returned cut to its date part, as before.
+ */
+export function japanDate(iso: string): string {
+  const time = Date.parse(iso);
+  return Number.isNaN(time) ? iso.slice(0, 10) : new Date(time + 9 * 3_600_000).toISOString().slice(0, 10);
+}
+
 /** Plain-language summary of one ad for tooltips: "gone on 2026-09-30 (HTTP 404 · …)". */
 export function describeAvailability(availability: AdAvailability | undefined): string {
   if (!availability) return "not checked";
-  const day = availability.checkedAt.slice(0, 10);
+  const day = japanDate(availability.checkedAt);
   const how = availability.method === "manual" ? "marked by hand" : "checked";
   return `${availability.state === "gone" ? "gone" : "still listed"} · ${how} ${day}${availability.evidence ? ` · ${availability.evidence}` : ""}`;
 }

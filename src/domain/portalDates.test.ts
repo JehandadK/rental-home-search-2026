@@ -23,3 +23,13 @@ describe("portal listing dates", () => {
     expect(portalListingDatesFrom(undefined, null)).toEqual({});
   });
 });
+
+describe("dates the calendar does not have", () => {
+  it("drops 31 February and 31 April, and keeps a real leap day", () => {
+    expect(parsePortalListingDates("情報公開日：2026/02/31")).toEqual({});
+    expect(parsePortalListingDates("情報更新日：2026/4/31 次回更新日：2026/5/7")).toEqual({ nextUpdateOn: "2026-05-07" });
+    expect(parsePortalListingDates("情報公開日：2028/2/29")).toEqual({ publishedOn: "2028-02-29" });
+    expect(parsePortalListingDates("情報公開日：2026/2/29")).toEqual({});
+    expect(parsePortalListingDates("情報公開日：2026/13/1")).toEqual({});
+  });
+});

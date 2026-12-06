@@ -21,10 +21,12 @@ const PATTERNS: [keyof PortalListingDates, RegExp][] = [
   ["updatedOn", new RegExp(`(?<!次回)(?:情報|最終)?更新日${SEP}${DATE}`)],
 ];
 
+/** `YYYY-MM-DD` for a date the calendar has; 2026-02-31 or a 13th month is a misprint, not a date. */
 const isoDate = (y: string, m: string, d: string): string | undefined => {
   const month = Number(m);
   const day = Number(d);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
+  const onCalendar = new Date(Date.UTC(Number(y), month - 1, day));
+  if (onCalendar.getUTCMonth() !== month - 1 || onCalendar.getUTCDate() !== day) return undefined;
   return `${y}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 };
 

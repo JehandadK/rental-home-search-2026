@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adKey, adAvailability, describeAvailability, isLikelyRented, isRentedOut, withAvailability, type AvailabilityMap } from "./availability";
+import { adKey, adAvailability, describeAvailability, isLikelyRented, japanDate, isRentedOut, withAvailability, type AvailabilityMap } from "./availability";
 import { EMPTY_FILTERS, matchesListing } from "./filters";
 import { lifecycleCounts } from "./lifecycle";
 import type { AdAvailability, EnrichedListing } from "./types";
@@ -121,5 +121,17 @@ describe("describeAvailability", () => {
     expect(describeAvailability(undefined)).toBe("not checked");
     expect(describeAvailability(gone())).toBe("gone · checked 2026-09-30 · HTTP 404");
     expect(describeAvailability({ ...listed(), method: "manual" })).toContain("marked by hand");
+  });
+});
+
+describe("the day a check was made", () => {
+  it("is the calendar day in Japan, not in UTC", () => {
+    // 20:30 UTC on 30 September is 05:30 on 1 October in Japan.
+    const early: AdAvailability = { ...gone(), checkedAt: "2026-09-30T20:30:00.000Z" };
+    expect(japanDate(early.checkedAt)).toBe("2026-10-01");
+    expect(describeAvailability(early)).toBe("gone · checked 2026-10-01 · HTTP 404");
+    expect(japanDate("2026-09-30T05:00:00.000Z")).toBe("2026-09-30");
+    expect(japanDate("2026-09-30")).toBe("2026-09-30");
+    expect(japanDate("not a date")).toBe("not a date");
   });
 });
