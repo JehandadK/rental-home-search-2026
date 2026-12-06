@@ -75,11 +75,11 @@ function ParameterPlaces({
   const [open, setOpen] = useState(defaultOpen);
   const chosen = selection.byParameter[paramKey];
 
-  const shown = useMemo(() => {
+  const matching = useMemo(() => {
     const q = query.trim();
-    const base = q ? places.filter((p) => p.name.includes(q)) : places;
-    return base.slice(0, 80);
+    return q ? places.filter((p) => p.name.includes(q)) : places;
   }, [places, query]);
+  const shown = useMemo(() => matching.slice(0, 80), [matching]);
 
   return (
     <details className={styles.group} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -125,9 +125,9 @@ function ParameterPlaces({
               </label>
             );
           })}
-          {places.length > shown.length && (
+          {matching.length > shown.length && (
             <span className={styles.more}>
-              +{places.length - shown.length} more — refine the search
+              +{matching.length - shown.length} more — refine the search
             </span>
           )}
         </div>

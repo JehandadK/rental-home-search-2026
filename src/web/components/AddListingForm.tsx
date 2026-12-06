@@ -49,7 +49,7 @@ export function AddListingForm({ catalog, onAdd }: Props) {
 
     setStatus({ kind: "busy", message: "Geocoding…" });
     try {
-      let coords = lat != null && lon != null ? { lat, lon, matched: "(manual coordinates)" } : null;
+      let coords = lat != null && lon != null ? { lat, lon, matched: "manual coordinates" } : null;
       if (!coords) {
         if (!raw.address) {
           setStatus({ kind: "error", message: "Enter an address or lat/lon." });

@@ -31,7 +31,7 @@ import type { ScoredRow } from "../../domain/scoring";
 import type { ScoreParameterKey, ScoringCriterionKey, SourceListingReference } from "../../domain/types";
 import { decodeHiddenColumns } from "../userState/decoders";
 import { USER_STATE_KEYS } from "../userState/store";
-import { useUserStateStore } from "../userState/UserStateContext";
+import { usePersistentState } from "../userState/UserStateContext";
 import { japanDay } from "../lib/dates";
 import { useIsHovered, type HoverStore } from "../lib/hoverStore";
 import { ListingThumb, PhotoGallery } from "./ListingPhoto";
@@ -127,6 +127,14 @@ const COMPACT_COLUMNS = new Set<ColumnKey>([
   "station",
   "links",
 ]);
+
+/** The saved hidden columns; a phone that has never chosen starts with the short set (every column is some 3,400 px of sideways scrolling). */
+function decodeHiddenList(raw: unknown): ColumnKey[] {
+  if (raw === undefined && isNarrowScreen()) {
+    return TABLE_COLUMNS.filter(({ key }) => !COMPACT_COLUMNS.has(key)).map(({ key }) => key);
+  }
+  return [...decodeHiddenColumns(raw, COLUMN_KEYS)];
+}
 
 /** A phone-width window. False where the browser cannot say (tests, server rendering). */
 const isNarrowScreen = () =>
@@ -250,16 +258,15 @@ export const ListingTable = memo(function ListingTable({
   const [sortKey, setSortKey] = useState<SortKey>("score");
   const [ascending, setAscending] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
-  const userState = useUserStateStore();
-  const [hiddenColumns, setHiddenColumns] = useState<Set<ColumnKey>>(() => {
-    const saved = userState.read(USER_STATE_KEYS.hiddenColumns);
-    // A phone that has never chosen its columns starts with the short set:
-    // every column is some 3,400 px of sideways scrolling.
-    if (saved === undefined && isNarrowScreen()) {
-      return new Set(TABLE_COLUMNS.filter(({ key }) => !COMPACT_COLUMNS.has(key)).map(({ key }) => key));
-    }
-    return decodeHiddenColumns(saved, COLUMN_KEYS);
-  });
+  // Stored as a JSON array of keys (as ever); followed across tabs like the rest
+  // of the user state, so two tabs do not overwrite each other's choice.
+  const [hiddenList, setHiddenList] = usePersistentState<ColumnKey[]>(USER_STATE_KEYS.hiddenColumns, decodeHiddenList);
+  const hiddenColumns = useMemo(() => new Set(hiddenList), [hiddenList]);
+  const setHiddenColumns = useCallback(
+    (next: Set<ColumnKey> | ((current: Set<ColumnKey>) => Set<ColumnKey>)) =>
+      setHiddenList((current) => [...(typeof next === "function" ? next(new Set(current)) : next)]),
+    [setHiddenList],
+  );
   // Rendering 1,500+ table rows and ~15,000 cells at once dominates browser
   // startup. Render the first useful slice, then opt into more as needed.
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -336,12 +343,6 @@ export const ListingTable = memo(function ListingTable({
   // not: marking an ad gone or moving a weight must not fold away the rows
   // the reader had asked for.
   useEffect(() => setVisibleCount(PAGE_SIZE), [sortKey, ascending]);
-
-  // Without storage the table stays customizable; the choice just won't
-  // carry into the next browser session.
-  useEffect(() => {
-    userState.write(USER_STATE_KEYS.hiddenColumns, [...hiddenColumns]);
-  }, [userState, hiddenColumns]);
 
   // Hovering a map marker updates this component frequently. Cache the slice
   // so those transient renders reuse the same row array.
