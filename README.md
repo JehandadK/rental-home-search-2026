@@ -76,7 +76,7 @@ corrected by what the nearest similar homes ask.
 
 It is an estimate, not an appraisal: leaving each home out of its own
 neighbours and its copies on other portals, half of the published homes ask
-within 7% of it and nine in ten within 23%. Addresses are geocoded to the 丁目, so "same neighbourhood" means
+within 8% of it and nine in ten within 24%. Addresses are geocoded to the 丁目, so "same neighbourhood" means
 the same block of addresses, not the same building. A wide gap is worth a
 look and worth a question: a fixed-term lease, a tired building or a busy road
 can explain it.

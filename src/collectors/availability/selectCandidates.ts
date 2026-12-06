@@ -4,7 +4,7 @@
  *  - skip properties confirmed live recently (stale-days),
  *  - most likely gone first: the ones a refresh has not seen for longest.
  */
-import { adKey, type AvailabilityMap, withAvailability, isRentedOut } from "../../domain/availability";
+import { type AvailabilityMap, recordedAvailability, withAvailability, isRentedOut } from "../../domain/availability";
 import { sourceListings } from "../../domain/listingDedup";
 import type { RawListing } from "../../domain/types";
 
@@ -33,7 +33,8 @@ export function selectCandidates<T extends RawListing>(listings: readonly T[], k
       if (!ads.length) return false;
       if (!options.recheckGone && isRentedOut(withAvailability(listing, known))) return false;
       const recentlyLive = ads.some((ad) => {
-        const record = known[adKey(ad.source, ad.url, ad.id)];
+        // A check of another bc under the same SUUMO jnc was a different ad: it confirms nothing about this one.
+        const record = recordedAvailability(ad, known);
         return record?.state === "listed" && Date.parse(record.checkedAt) >= cutoff;
       });
       return !recentlyLive;

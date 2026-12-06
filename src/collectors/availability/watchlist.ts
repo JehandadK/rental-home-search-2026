@@ -12,7 +12,7 @@
  *    faster the higher it ranks: at rank `HALF_RANK` it waits twice as long as
  *    the top home, at three times that rank four times as long.
  */
-import { adKey, type AvailabilityMap, isLikelyRented, isRentedOut, withAvailability } from "../../domain/availability";
+import { type AvailabilityMap, isLikelyRented, recordedAvailability, isRentedOut, withAvailability } from "../../domain/availability";
 import { sourceListings } from "../../domain/listingDedup";
 import type { RawListing } from "../../domain/types";
 
@@ -64,7 +64,7 @@ export function selectWatchlist<T extends RawListing>(listings: readonly T[], kn
   return watched
     .map(({ listing, score, ads }, index) => {
       const confirmedAt = ads.reduce<string | null>((newest, ad) => {
-        const record = known[adKey(ad.source, ad.url, ad.id)];
+        const record = recordedAvailability(ad, known);
         return record?.state === "listed" ? latest(newest, record.checkedAt) : newest;
       }, latest(null, listing.lastSeenAt));
       const ageDays = confirmedAt ? Math.max(0, (options.now.getTime() - Date.parse(confirmedAt)) / DAY_MS) : UNKNOWN_AGE_DAYS;
