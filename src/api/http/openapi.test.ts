@@ -114,6 +114,10 @@ describe("the OpenAPI document", () => {
       }
     }
     expect(Object.keys(doc.paths["/mcp"].post.responses)).toContain("504");
+    // The ranking deadline: every operation that ranks documents its 504.
+    for (const [path, method] of [["/rankings", "get"], ["/recommendations", "post"], ["/homes/{key}/explain", "post"], ["/homes/compare", "post"]]) {
+      expect(doc.paths[path][method].responses["504"].description, `${method} ${path}`).toMatch(/deadline/);
+    }
     // An MCP 400 is a JSON-RPC error, not a problem.
     expect(doc.paths["/mcp"].post.responses["400"].content["application/json"]).toBeDefined();
   });
@@ -134,7 +138,7 @@ describe("the OpenAPI document", () => {
 describe("real responses match the documented schemas", () => {
   const service = () => createApiService(staticSnapshotSource(snapshot), { now: () => new Date("2026-10-12T00:00:00.000Z") });
 
-  it("rankings: summary, full view, sorted by a criterion, and an empty result with hints", () => {
+  it("rankings: summary, full view, sorted by a criterion, and an empty result with hints", async () => {
     const cases = [
       {},
       { view: "full", page: { limit: 3 } },
@@ -144,10 +148,10 @@ describe("real responses match the documented schemas", () => {
       ...Object.values(REQUEST_EXAMPLES).filter((example) => example !== REQUEST_EXAMPLES.invalid).map((example) => example.value),
     ];
     for (const body of cases) {
-      const result = service().recommendations(body);
+      const result = await service().recommendations(body);
       expect(check(components.RankingResult, result), JSON.stringify(body)).toEqual([]);
     }
-    expect(service().recommendations({ filters: { rentMax: 30_000, layouts: ["3"] } }).relaxationHints.length).toBeGreaterThan(0);
+    expect((await service().recommendations({ filters: { rentMax: 30_000, layouts: ["3"] } })).relaxationHints.length).toBeGreaterThan(0);
   });
 
   it("criteria, presets, places, index and health", () => {
@@ -160,16 +164,16 @@ describe("real responses match the documented schemas", () => {
     expect(check(components.Health, api.health())).toEqual([]);
   });
 
-  it("explain and compare, for ranked, unranked and missing homes", () => {
+  it("explain and compare, for ranked, unranked and missing homes", async () => {
     const api = service();
-    const [first, second] = api.recommendations({ page: { limit: 2 } }).results;
-    expect(check(components.HomeExplanationResult, api.explain(first.key, {}))).toEqual([]);
-    expect(check(components.HomeExplanationResult, api.explain(first.key, { filters: { rentMax: 1 } }))).toEqual([]);
-    expect(check(components.HomeComparison, api.compare({ keys: [first.key, second.key, "missing"], criteria: { preset: "space" } }))).toEqual([]);
+    const [first, second] = (await api.recommendations({ page: { limit: 2 } })).results;
+    expect(check(components.HomeExplanationResult, await api.explain(first.key, {}))).toEqual([]);
+    expect(check(components.HomeExplanationResult, await api.explain(first.key, { filters: { rentMax: 1 } }))).toEqual([]);
+    expect(check(components.HomeComparison, await api.compare({ keys: [first.key, second.key, "missing"], criteria: { preset: "space" } }))).toEqual([]);
   });
 
-  it("the checker itself catches missing, extra and mistyped fields", () => {
-    const result = service().recommendations({ page: { limit: 1 } });
+  it("the checker itself catches missing, extra and mistyped fields", async () => {
+    const result = await service().recommendations({ page: { limit: 1 } });
     const broken = structuredClone(result) as Record<string, any>;
     delete broken.counts;
     broken.extra = 1;

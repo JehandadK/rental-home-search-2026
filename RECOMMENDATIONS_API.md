@@ -292,8 +292,9 @@ catalogue and presets as resources.
   client-address checks apply. One JSON-RPC message per request: batches (dropped from MCP in
   2025-06-18) let one rate-limited request ask for ~100× the work, and a batch holding
   a request and its own cancel never answered, holding the connection; they get a
-  JSON-RPC -32600. A request the MCP transport never answers gets a 504 after 10 s; that
-  limit cannot stop a ranking, which is synchronous (see "Request cost" below). Tested with the SDK's
+  JSON-RPC -32600. A tool whose ranking is stopped at the ranking deadline gets HTTP 504
+  (JSON-RPC -32001) at once, and a request the MCP transport has not answered within 10 s
+  gets the same 504 then (see "Request cost" below). Tested with the SDK's
   HTTP client both in memory and against the live server. The stdio server
   (`scripts/mcp.ts`, `.mcp.json`) and a `dist/mcp/` package were removed: HTTP is
   the one way in, so an agent needs `npm run api` running.
@@ -343,22 +344,59 @@ requests addressed to localhost from a loopback address, and nothing else.
   same-origin and needs none.
 - Defaults: bind to `127.0.0.1:8787`, read-only.
 - Config by env: `API_HOST` (loopback only), `API_PORT`, `API_DATA` (a directory or an
-  http(s) URL), `API_CORS_ORIGINS`, `API_RATE_LIMIT`.
+  http(s) URL), `API_CORS_ORIGINS`, `API_RATE_LIMIT`, `API_RANK_TIMEOUT_MS` (the ranking
+  deadline, default 5000), `API_RANK_WORKER` (`0` ranks in-process, with no deadline).
 - Request body cap (64 kB, also for a chunked body with no Content-Length: the answer
   is 413, the rest is discarded for 2 s and the connection then closed), `limit` ≤ 100,
   a per-address rate limit, and timeouts on *receiving* a request (10 s for the
   headers, 15 s for the whole request).
-- **Request cost.** There is no timeout on *answering*: ranking is synchronous, so no
-  timer can fire while it runs, and nothing shorter than a worker thread could stop it.
-  The cost is bounded instead. One ranking of the 7,054 published homes takes about
-  225 ms (distances to the chosen places ~80 ms, scoring ~140 ms). An empty result used
-  to run the pipeline again for every filter that could be relaxed (410 ms for four
-  hints, up to sixteen filters); the hints are now counted in the one pass, each home
-  scored at most once, so the worst request costs about one ranking (100–300 ms
-  measured). The last four pipeline results per data revision are kept for a minute
-  (keyed on the canonical request without page and view), so paging, `explain` and
-  `compare` under the same criteria do not rank again. The 10 s limit in `mcp/http.ts`
-  covers only a transport that never answers.
+- **Request cost.** One ranking of the 7,054 published homes takes about 225–300 ms
+  (distances to the chosen places ~80 ms, scoring ~140 ms). An empty result used to run
+  the pipeline again for every filter that could be relaxed (410 ms for four hints, up
+  to sixteen filters); the hints are now counted in the one pass, each home scored at
+  most once, so the worst request costs about one ranking (100–300 ms measured).
+- **Ranking deadline (2026-12-06).** Ranking is synchronous, so on the main thread no
+  timer could fire while one ran. The four operations that rank (`GET /rankings`,
+  `POST /recommendations`, `/homes/{key}/explain`, `/homes/compare`, and the MCP tools
+  `rank_homes`, `explain_home`, `compare_homes`) now run in one worker thread
+  (`src/api/ranking.ts`, `rankingWorker.ts`); everything else (health, criteria,
+  presets, places, docs) answers from the main thread, also while a ranking runs. What
+  is enforced, in `npm run api` and in `npm run dev`/`preview` alike:
+  - A ranking that runs longer than `API_RANK_TIMEOUT_MS` (default 5000 ms; the
+    measured worst case is ~300 ms) is stopped by terminating the worker, and answered
+    504: a problem (`"title": "Ranking timed out"`) over REST, HTTP 504 with JSON-RPC
+    -32001 over MCP. (`npm run api` starts the worker as the data loads; the dev server
+    starts it with the first ranking.) A new worker is started at once (~40 ms) and loads the current
+    snapshot (~85 ms) plus one untimed warm-up ranking, so the next request is timed
+    against warm code.
+  - Rankings run one at a time and queue meanwhile. One that has not started within
+    twice the deadline is answered 503 (`"title": "Busy"`, `Retry-After: 1`) without
+    disturbing the one running, as is one that finds 32 already waiting. Requests queued
+    behind a stopped or crashed worker keep their place and run on the new one. So a
+    ranking request is answered within about three times the deadline.
+  - A worker that crashes or exits fails only the ranking it was running (500, cause in
+    the log) and is replaced; the server stays up.
+  - Loading stays on the main thread (`snapshot.ts`: single-flight, the last good
+    snapshot kept on failure). Each snapshot keeps the two files' bytes in a
+    SharedArrayBuffer; the worker is handed them (no copy) for each new revision and
+    builds its own context, dropping its old one first. So the main thread holds its
+    snapshot plus the ~24 MB of bytes, and the worker one more context: about 150–215 MB
+    more resident memory than in-process, measured on the published data.
+  - The ranking cache (`rankHomes.ts`, the last four results per context for a minute)
+    lives in the worker, so it starts empty after a reload or a restart. Open point: the
+    service passes its clock as `now` on every call, which `rankHomes` treats as a pinned
+    moment and adds to the cache key, so as called today the cache does not hit across
+    requests (paging re-ranks); a fix belongs in `src/domain`.
+  - Overhead per ranking: none measurable (median 272.5 ms in the worker against 274.7
+    ms in-process for a plain `POST /recommendations`, 30 runs each).
+  - **Not enforced** when rankings run in-process: with `API_RANK_WORKER=0`, if the
+    first worker cannot start at all (the log says so: "the … ms deadline is not
+    enforced"), and for a snapshot assembled in memory without file bytes (tests). A
+    ranking then runs to completion, and the 10 s MCP limit fires only after it returns.
+  - Under `npm run api` (tsx) the worker inherits tsx's loader; inside Vite's dev server
+    and vitest it is started with `--import tsx`. Both checked live: 504 after 50–55 ms
+    with a 50 ms deadline while `/health` kept answering in 1 ms, and with a 300 ms
+    deadline a 504, a restart, then 200s.
 - CORS: `API_CORS_ORIGINS` origins may send `Content-Type`, `Accept`,
   `Mcp-Protocol-Version`, `Mcp-Session-Id` and `Last-Event-ID`, and may read
   `Retry-After`, `Allow` and `Mcp-Session-Id`.

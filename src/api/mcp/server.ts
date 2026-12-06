@@ -166,9 +166,9 @@ function placesQuery(args: Args): URLSearchParams {
 }
 
 /** Errors about a nested argument name it from the tool's root, as compare_homes does. */
-function withPathPrefix<T>(prefix: string, run: () => T): T {
+async function withPathPrefix<T>(prefix: string, run: () => Promise<T>): Promise<T> {
   try {
-    return run();
+    return await run();
   } catch (error) {
     if (!(error instanceof ApiError) || !error.errors) throw error;
     const errors = error.errors.map((field) => ({ ...field, path: field.path ? `${prefix}.${field.path}` : prefix }));
@@ -195,7 +195,14 @@ const RESOURCES = [
   { uri: "rental://presets", name: "presets", title: "Presets", description: "Named starting weights (the list_presets result)" },
 ] as const;
 
-export function createMcpServer(service: ApiService, options: { version?: string; log?: (line: string) => void } = {}): Server {
+export interface McpServerOptions {
+  version?: string;
+  log?: (line: string) => void;
+  /** Called when a tool's ranking was stopped at the ranking deadline (a 504 from the service). */
+  onDeadline?: (error: ApiError) => void;
+}
+
+export function createMcpServer(service: ApiService, options: McpServerOptions = {}): Server {
   const log = options.log ?? (() => {});
   const server = new Server(
     { name: MCP_SERVER_NAME, title: "Rental home recommendations", version: options.version ?? "1.0.0" },
@@ -205,7 +212,7 @@ export function createMcpServer(service: ApiService, options: { version?: string
 
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: toolList }));
 
-  server.setRequestHandler(CallToolRequestSchema, (request): CallToolResult => {
+  server.setRequestHandler(CallToolRequestSchema, async (request): Promise<CallToolResult> => {
     const { name } = request.params;
     const args = (request.params.arguments ?? {}) as Args;
     try {
@@ -219,19 +226,21 @@ export function createMcpServer(service: ApiService, options: { version?: string
         case "find_places":
           return ok(service.places(placesQuery(args)));
         case "rank_homes":
-          return ok(service.recommendations(args));
+          return ok(await service.recommendations(args));
         case "explain_home":
           noOtherArgs(args, ["key", "criteria"]);
           if (typeof args.key !== "string" || args.key === "") {
             throw badRequest("Invalid arguments", [{ path: "key", message: "must be a home key from rank_homes" }]);
           }
-          return ok(withPathPrefix("criteria", () => service.explain(args.key as string, args.criteria)));
+          return ok(await withPathPrefix("criteria", () => service.explain(args.key as string, args.criteria)));
         case "compare_homes":
-          return ok(service.compare(args));
+          return ok(await service.compare(args));
         default:
           throw new McpError(ErrorCode.InvalidParams, `Unknown tool ${name}; tools: ${toolList.map((tool) => tool.name).join(", ")}`);
       }
     } catch (error) {
+      // A ranking stopped at its deadline is the request's own failure, not a tool result: mcp/http.ts answers it 504.
+      if (error instanceof ApiError && error.status === 504) options.onDeadline?.(error);
       if (error instanceof ApiError) return problem(error);
       if (error instanceof McpError) throw error;
       // An execution failure is a tool result the model can see (MCP 2025-11-25), with the cause kept in the log.

@@ -81,7 +81,7 @@ describe("MCP server", () => {
     const body = { preset: "commuter", weights: { station: 14 }, page: { limit: 2 } };
     const result = await (await connect(service)).callTool({ name: "rank_homes", arguments: body });
     expect(result.isError).toBeFalsy();
-    expect(result.structuredContent).toEqual(service.recommendations(body));
+    expect(result.structuredContent).toEqual(await service.recommendations(body));
     expect(text(result)).toEqual(result.structuredContent);
   });
 

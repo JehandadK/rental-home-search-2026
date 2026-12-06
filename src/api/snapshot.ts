@@ -7,6 +7,11 @@
  * is ready (data endpoints answer 503 until then), and a changed file is
  * loaded beside the current snapshot, which keeps serving until the new one is
  * complete. A failed reload keeps the last good snapshot and reports why.
+ *
+ * Loading lives here, on the main thread, for every caller. A snapshot keeps
+ * the two files' bytes in shared memory, so the ranking worker (ranking.ts)
+ * builds its own copy of the same revision from them without reading or
+ * copying the files again, also when it is restarted.
  */
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
@@ -21,6 +26,25 @@ export interface Snapshot {
   /** Changes whenever either published file changes: reference revision + listings hash. */
   dataRevision: string;
   loadedAt: string;
+  /**
+   * The published files this snapshot was built from, backed by a
+   * SharedArrayBuffer so a worker can read them without a copy. Absent on a
+   * snapshot assembled in memory (tests), which can then only rank in-process.
+   */
+  files?: SnapshotFiles;
+}
+
+export interface SnapshotFiles {
+  listings: Uint8Array;
+  reference: Uint8Array;
+}
+
+/** The bytes in shared memory: as they are when they already are, else copied once. */
+export function sharedBytes(bytes: Uint8Array): Buffer {
+  if (bytes.buffer instanceof SharedArrayBuffer) return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const shared = Buffer.from(new SharedArrayBuffer(bytes.byteLength));
+  shared.set(bytes);
+  return shared;
 }
 
 export interface SnapshotStatus {
@@ -65,7 +89,9 @@ export function pairMismatch(listingsPayload: unknown, referenceRevision: string
 }
 
 /** Build a snapshot from the two published files' bytes. */
-export function snapshotFromFiles(listingsBytes: Buffer, referenceBytes: Buffer, loadedAt = new Date()): Snapshot {
+export function snapshotFromFiles(listingsInput: Uint8Array, referenceInput: Uint8Array, loadedAt = new Date()): Snapshot {
+  const listingsBytes = sharedBytes(listingsInput);
+  const referenceBytes = sharedBytes(referenceInput);
   const payload = JSON.parse(listingsBytes.toString("utf-8")) as WebPayload;
   const reference = JSON.parse(referenceBytes.toString("utf-8")) as ReferenceDataSnapshot;
   if (typeof reference?.revision !== "string" || !Array.isArray(reference.places?.records)) {
@@ -80,6 +106,7 @@ export function snapshotFromFiles(listingsBytes: Buffer, referenceBytes: Buffer,
     context: createRecommendationContext(listings, catalog),
     dataRevision: dataRevision(reference.revision, listingsBytes),
     loadedAt: loadedAt.toISOString(),
+    files: { listings: listingsBytes, reference: referenceBytes },
   };
 }
 
@@ -219,9 +246,11 @@ export interface PublishedSnapshotOptions {
   checkEveryMs?: number;
   log?: (message: string) => void;
   fetch?: typeof globalThis.fetch;
+  /** Called with each new snapshot once it serves, e.g. so the ranking worker loads it ahead of the next request. */
+  onSnapshot?: (snapshot: Snapshot) => void;
 }
 
-export function publishedSnapshotSource({ from, checkEveryMs, log = () => {}, fetch }: PublishedSnapshotOptions): PublishedSnapshotSource {
+export function publishedSnapshotSource({ from, checkEveryMs, log = () => {}, fetch, onSnapshot }: PublishedSnapshotOptions): PublishedSnapshotSource {
   const files = typeof from !== "string" ? from : isDataUrl(from) ? remoteFiles(from, { fetch }) : localFiles(from);
   const interval = checkEveryMs ?? (typeof from === "string" && isDataUrl(from) ? 60_000 : 30_000);
   let snapshot: Snapshot | null = null;
@@ -253,6 +282,11 @@ export function publishedSnapshotSource({ from, checkEveryMs, log = () => {}, fe
       if (next.dataRevision !== snapshot?.dataRevision) {
         snapshot = next;
         log(`loaded data ${next.dataRevision}: ${next.context.listings.length} listings`);
+        try {
+          onSnapshot?.(next);
+        } catch (cause) {
+          log(`after loading ${next.dataRevision}: ${cause instanceof Error ? cause.message : String(cause)}`);
+        }
       }
       error = null;
     } catch (cause) {
