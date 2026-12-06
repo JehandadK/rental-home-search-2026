@@ -383,10 +383,9 @@ requests addressed to localhost from a loopback address, and nothing else.
     snapshot plus the ~24 MB of bytes, and the worker one more context: about 150–215 MB
     more resident memory than in-process, measured on the published data.
   - The ranking cache (`rankHomes.ts`, the last four results per context for a minute)
-    lives in the worker, so it starts empty after a reload or a restart. Open point: the
-    service passes its clock as `now` on every call, which `rankHomes` treats as a pinned
-    moment and adds to the cache key, so as called today the cache does not hit across
-    requests (paging re-ranks); a fix belongs in `src/domain`.
+    lives in the worker, so it starts empty after a reload or a restart. A result's age
+    is measured in the requests' own time: paging through a ranking, then explaining or
+    comparing its homes within a minute, runs the pipeline once.
   - Overhead per ranking: none measurable (median 272.5 ms in the worker against 274.7
     ms in-process for a plain `POST /recommendations`, 30 runs each).
   - **Not enforced** when rankings run in-process: with `API_RANK_WORKER=0`, if the

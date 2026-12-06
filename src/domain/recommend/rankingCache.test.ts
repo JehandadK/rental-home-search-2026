@@ -76,6 +76,19 @@ describe("the ranking cache", () => {
     expect(runs()).toBe(4);
   });
 
+  it("reuses a ranking across requests that each name their own moment, as the API does", () => {
+    const body = { filters: { rentMax: 90_000 } };
+    const at = (ms: number) => ({ now: new Date(Date.parse("2026-12-06T03:00:00Z") + ms) });
+    rankHomes(context, decoded(body), at(0));
+    rankHomes(context, decoded({ ...body, page: { offset: 1, limit: 1 } }), at(250));
+    explainHome(context, decoded(body), "athome-1", at(900));
+    expect(runs()).toBe(1);
+    // Another moment, a minute on or earlier, is ranked for itself.
+    rankHomes(context, decoded(body), at(RANKING_CACHE_MS));
+    rankHomes(context, decoded(body), at(-86_400_000));
+    expect(runs()).toBe(3);
+  });
+
   it("keeps only the most recently used rankings", () => {
     const body = (rentMax: number) => decoded({ filters: { rentMax } });
     for (let i = 0; i <= RANKING_CACHE_SIZE; i++) rankHomes(context, body(100_000 + i));

@@ -171,13 +171,13 @@ const rankingCaches = new WeakMap<RecommendationContext, Map<string, { at: numbe
  * per context, so a new data revision starts empty. Paging through a ranking,
  * then explaining or comparing its homes, runs the pipeline once.
  */
-function run(context: RecommendationContext, criteria: Criteria, at: Date, options: { clock?: () => number; pinned?: boolean } = {}): Recommendation {
+function run(context: RecommendationContext, criteria: Criteria, at: Date, options: { clock?: () => number } = {}): Recommendation {
   let cache = rankingCaches.get(context);
   if (!cache) rankingCaches.set(context, cache = new Map());
-  // A caller that names its own "now" (tests, replays) never shares a result with another moment.
-  const key = JSON.stringify(toRequestObject(criteria, (spec) => spec.group !== "page" && spec.path !== "view" && spec.path !== "preset"))
-    + (options.pinned ? `@${at.toISOString()}` : "");
-  const now = (options.clock ?? Date.now)();
+  const key = JSON.stringify(toRequestObject(criteria, (spec) => spec.group !== "page" && spec.path !== "view" && spec.path !== "preset"));
+  // A result's age is measured in the request's own time, so a request that names another moment
+  // (earlier, or a minute or more later) never reuses it, while the pages of one ranking do.
+  const now = options.clock ? options.clock() : at.getTime();
   const hit = cache.get(key);
   cache.delete(key);
   if (hit && now - hit.at < RANKING_CACHE_MS && now >= hit.at) {
@@ -236,7 +236,7 @@ export function rankHomes(
   const { criteria } = decoded;
   const now = options.now ?? new Date();
   // The hints count through the later cuts in the same pass, so an empty result costs one ranking, not one per filter.
-  const recommendation = run(context, criteria, now, { clock: options.clock, pinned: options.now !== undefined });
+  const recommendation = run(context, criteria, now, { clock: options.clock });
   const rows = finalRows(recommendation.ranked, criteria);
   const { offset, limit } = criteria.page;
   const page = rows.slice(offset, offset + limit);
@@ -370,7 +370,7 @@ export function explainHome(
 ): HomeExplanation | null {
   const criteria: Criteria = { ...decoded.criteria, view: "full" };
   const now = options.now ?? new Date();
-  const recommendation = run(context, criteria, now, { pinned: options.now !== undefined });
+  const recommendation = run(context, criteria, now);
   const rows = finalRows(recommendation.ranked, criteria);
   return explainIn(context, recommendation, rows, criteria, key, now)?.explanation ?? null;
 }
@@ -408,7 +408,7 @@ export function compareHomes(
 ): HomeComparison {
   const criteria: Criteria = { ...decoded.criteria, view: "full" };
   const now = options.now ?? new Date();
-  const recommendation = run(context, criteria, now, { pinned: options.now !== undefined });
+  const recommendation = run(context, criteria, now);
   const rows = finalRows(recommendation.ranked, criteria);
   const found = keys.slice(0, MAX_COMPARE_HOMES).map((key) => ({ key, result: explainIn(context, recommendation, rows, criteria, key, now) }));
   return {
