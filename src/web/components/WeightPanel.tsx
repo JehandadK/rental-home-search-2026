@@ -22,8 +22,9 @@ interface Props {
   onSetWalkZero: (key: keyof ScoringConfig["walkZeroMinutes"], minutes: number) => void;
   onZeroAllWeights: () => void;
   onReset: () => void;
-  onExportCsv: () => void;
-  onExportMarkdown: () => void;
+  /** Copy the ranked homes to the clipboard; may throw or reject where the browser has no clipboard. */
+  onExportCsv: () => void | Promise<void>;
+  onExportMarkdown: () => void | Promise<void>;
   /** Parameters that currently fail to discriminate, keyed for lookup. */
   diagnoses: ParameterDiagnosis[];
   /** Apply a data-fitted anchor for one parameter. */
@@ -365,11 +366,40 @@ export function WeightPanel(props: Props) {
         </label>
       </div>
 
-      <div className={styles.actions}>
-        <button className="secondary" onClick={props.onExportCsv}>Copy CSV</button>
-        <button className="secondary" onClick={props.onExportMarkdown}>Copy Markdown</button>
-      </div>
+      <ExportButtons onExportCsv={props.onExportCsv} onExportMarkdown={props.onExportMarkdown} />
     </section>
+  );
+}
+
+/**
+ * Copy the ranking out. The clipboard exists only on HTTPS and localhost, so
+ * on a plain-HTTP LAN address the copy fails: say so instead of doing nothing.
+ */
+function ExportButtons({ onExportCsv, onExportMarkdown }: Pick<Props, "onExportCsv" | "onExportMarkdown">) {
+  const [state, setState] = useState<"idle" | "csv" | "markdown" | "failed">("idle");
+  const copy = async (done: "csv" | "markdown", action: () => void | Promise<void>) => {
+    try {
+      await action();
+      setState(done);
+      window.setTimeout(() => setState((current) => (current === done ? "idle" : current)), 2000);
+    } catch {
+      setState("failed");
+    }
+  };
+  return (
+    <div className={styles.actions}>
+      <button type="button" className="secondary" onClick={() => copy("csv", onExportCsv)}>
+        {state === "csv" ? "Copied ✓" : "Copy CSV"}
+      </button>
+      <button type="button" className="secondary" onClick={() => copy("markdown", onExportMarkdown)}>
+        {state === "markdown" ? "Copied ✓" : "Copy Markdown"}
+      </button>
+      {state === "failed" && (
+        <span role="alert" className={styles.copyFailed}>
+          Copying is not available here (the browser allows it only on HTTPS or localhost).
+        </span>
+      )}
+    </div>
   );
 }
 
