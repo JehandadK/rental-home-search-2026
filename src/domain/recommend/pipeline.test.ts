@@ -158,6 +158,15 @@ describe("recommend", () => {
     expect(result.relaxationHints).toEqual([expect.objectContaining({ id: "rent", count: 2 })]);
   });
 
+  it("counts a hint through a cut the caller applies afterwards, and drops one that cut empties", () => {
+    const listings = [make({ id: "athome-1", rent: 150_000 }), make({ id: "athome-2", rent: 90_000, layout: "1K" })];
+    const filters = { ...EMPTY_FILTERS, rentMax: 50_000, layouts: ["3"] };
+    const notFirst = recommend(input(listings, { filters }), { alsoKeep: ({ listing }) => listing.id !== "athome-1" });
+    expect(notFirst.relaxationHints).toEqual([]);
+    const any = recommend(input(listings, { filters: { ...EMPTY_FILTERS, rentMax: 50_000 } }), { alsoKeep: ({ listing }) => listing.id !== "athome-1" });
+    expect(any.relaxationHints).toEqual([expect.objectContaining({ id: "rent", count: 1 })]);
+  });
+
   it("shows homes confirmed as one once, and carries a member's mark to the lead", () => {
     const athome = make();
     const nifty = make({
