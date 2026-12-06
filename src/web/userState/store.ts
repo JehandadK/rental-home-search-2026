@@ -20,8 +20,17 @@
 export interface UserStateStore {
   /** The stored JSON value, or undefined when absent, unreadable, or unparsable. */
   read(key: string): unknown;
-  /** Store a JSON value. Failures (quota, disabled storage) are not fatal. */
-  write(key: string, value: unknown): void;
+  /**
+   * Store a JSON value. Failures (quota, disabled storage) are not fatal:
+   * the answer is false, so the caller can say the value was not kept.
+   */
+  write(key: string, value: unknown): boolean | void;
+  /**
+   * Call `listener` with a key whenever something outside this page (another
+   * tab) changes its stored value; null means every key may have changed.
+   * Returns the unsubscribe function. Absent where nothing else can write.
+   */
+  onExternalChange?(listener: (key: string | null) => void): () => void;
 }
 
 /** Every key the app persists. Keys from before M6 are unchanged. */
@@ -66,10 +75,29 @@ export function createBrowserUserStateStore(storage: () => Storage | undefined =
     },
     write(key, value) {
       try {
-        storage()?.setItem(key, JSON.stringify(value));
+        const target = storage();
+        if (!target) return false;
+        target.setItem(key, JSON.stringify(value));
+        return true;
       } catch {
         // The app keeps working; the value just won't survive a reload.
+        return false;
       }
+    },
+    onExternalChange(listener) {
+      if (typeof window === "undefined") return () => {};
+      // The browser raises "storage" only in the *other* tabs of this origin.
+      const onStorage = (event: StorageEvent) => {
+        let own: Storage | undefined;
+        try {
+          own = storage();
+        } catch {
+          return;
+        }
+        if (event.storageArea == null || event.storageArea === own) listener(event.key);
+      };
+      window.addEventListener("storage", onStorage);
+      return () => window.removeEventListener("storage", onStorage);
     },
   };
 }
@@ -91,6 +119,7 @@ export function createMemoryUserStateStore(initial: Record<string, unknown> = {}
     },
     write: (key, value) => {
       values.set(key, JSON.stringify(value));
+      return true;
     },
   };
 }
