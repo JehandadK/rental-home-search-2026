@@ -58,8 +58,9 @@ export function logCommittedCities(log: (message: string) => void, listings: str
 
 /**
  * Each city is staged and committed on its own, so a failure in one city keeps
- * every city committed before it. The run still fails, and stops there: a
- * blocked or failing portal is not asked for further cities.
+ * every city committed before it, and the failing city's own earlier pages
+ * unless the portal refused. The run still fails, and stops there: a blocked or
+ * failing portal is not asked for further cities.
  */
 export async function runPortalScrape(config: PortalCollectorConfig, args: readonly string[], dependencies: PortalCollectorDependencies) {
   if (args.includes("--full")) {
@@ -95,10 +96,28 @@ export async function runPortalScrape(config: PortalCollectorConfig, args: reado
         let capture: PageCapture;
         try { capture = await dependencies.page(meta); }
         catch (error) {
-          if (page === 1 || !(error instanceof EndOfResultsError)) throw error;
-          dependencies.log(`  page ${page}: no results; end of ${city.city}'s results`);
-          session.endOfResults(city.city);
-          break;
+          if (page > 1 && error instanceof EndOfResultsError) {
+            dependencies.log(`  page ${page}: no results; end of ${city.city}'s results`);
+            session.endOfResults(city.city);
+            break;
+          }
+          // A later page failing for a reason other than a refusal (a dropped connection, a closed tab)
+          // says nothing against the pages already read. Commit them: a discovery commit adds and
+          // refreshes rows and never retires an unseen one. The run still fails, and stops here.
+          const reason = error instanceof Error ? error.message : String(error);
+          if (page > 1 && parsed > 0 && !(error instanceof PortalPausedError) && !looksLikeRefusal(reason)) {
+            try {
+              session.endOfResults(city.city);
+              const receipt = await session.commit({ allowShrink: args.includes("--force") });
+              receipts.push(receipt);
+              committed.push(`${city.city} (pages 1-${page - 1})`);
+              const effect = effectOf(receipt);
+              dependencies.log(`  page ${page} failed; committed ${city.city}'s ${page - 1} page(s) read before it: ${effect.added} new, ${effect.updated} refreshed`);
+            } catch (commitError) {
+              dependencies.log(`  page ${page} failed, and the ${page - 1} page(s) read before it could not be committed: ${commitError instanceof Error ? commitError.message : String(commitError)}`);
+            }
+          }
+          throw error;
         }
         if (capture.source !== meta.source || capture.url !== meta.url || capture.city !== meta.city || capture.page !== page) {
           throw new Error(`${config.label} capture identity mismatch`);

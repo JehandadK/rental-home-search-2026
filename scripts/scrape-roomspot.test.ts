@@ -11,6 +11,7 @@ import type { ScrapeBatch } from "../src/data-layer/ingestion/contracts";
 import { ROOMSPOT_COLLECTOR, runRoomspotScrape } from "./scrape-roomspot";
 import type { PortalCollectorDependencies } from "../src/collectors/shared/portalCollector";
 import { EndOfResultsError } from "../src/collectors/shared/resultPages";
+import { PortalPausedError } from "../src/collectors/shared/portalGate";
 import { listCaptureBatch } from "../src/collectors/shared/listCaptureBatch";
 import { parseRoomspotPage } from "../src/collectors/roomspot/roomspot";
 import { portalDiscoveryKeys } from "../src/data-layer/ingestion/portalPolicy";
@@ -209,6 +210,35 @@ describe("RoomSpot collector through staged public ingestion (offline)", () => {
     expect(dependencies.log).toHaveBeenCalledWith("\nKept the Soka, Koshigaya, Kawaguchi commit(s); Katsushika failed and the run stopped there.");
     // Noda comes after Katsushika, so the stopped run never requests it.
     expect(vi.mocked(dependencies.page).mock.calls.some(([meta]) => meta.city === "Noda")).toBe(false);
+  });
+
+  it("commits a city's pages read before a later page fails for a reason other than a refusal, and still fails", async () => {
+    const page = dependencies.page;
+    dependencies.page = vi.fn(async (meta) => {
+      if (meta.city === "Koshigaya" && meta.page === 3) throw new Error("RoomSpot capture stopped on page 3: TypeError: Failed to fetch");
+      return page(meta);
+    });
+    await expect(runRoomspotScrape(["--deep", "--max-pages", "4"], dependencies)).rejects.toThrow("Failed to fetch");
+    const saved = (await store.readSource("roomspot"))!;
+    // Soka in full, Koshigaya's two pages; nothing after the failure.
+    expect(new Set(saved.listings.map((listing) => listing.city))).toEqual(new Set(["Soka", "Koshigaya"]));
+    expect(saved.listings.filter((listing) => listing.city === "Koshigaya")).toHaveLength(2);
+    expect(dependencies.log).toHaveBeenCalledWith(expect.stringContaining("page 3 failed; committed Koshigaya's 2 page(s) read before it"));
+    expect(dependencies.log).toHaveBeenCalledWith("\nKept the Soka, Koshigaya (pages 1-2) commit(s); Koshigaya failed and the run stopped there.");
+    expect(vi.mocked(dependencies.page).mock.calls.some(([meta]) => meta.city === "Kawaguchi")).toBe(false);
+    expect(saved.archivedListings ?? []).toEqual([]);
+  });
+
+  it("commits nothing of a city whose first page fails, or whose later page is refused or paused", async () => {
+    const page = dependencies.page;
+    for (const [failAt, message] of [[1, "RoomSpot capture stopped on page 1: TypeError: Failed to fetch"], [2, "RoomSpot REST HTTP 403"], [2, "www.roomspot.net is paused until 2026-12-04T12:00:00.000Z"]] as const) {
+      dependencies.page = vi.fn(async (meta) => {
+        if (meta.city === "Soka" && meta.page === failAt) throw message.includes("paused") ? new PortalPausedError("www.roomspot.net", "2026-12-04T12:00:00.000Z", "HTTP 429") : new Error(message);
+        return page(meta);
+      });
+      await expect(runRoomspotScrape(["--deep", "--max-pages", "4"], dependencies)).rejects.toThrow();
+      expect(await store.readSource("roomspot")).toBeNull();
+    }
   });
 
   it("ends a portal city only after a staged page, and refuses pages after it", async () => {
