@@ -176,6 +176,18 @@ describe("an empty station choice", () => {
     expect(applySelection(cleared, 0, index, DEFAULT_SELECTION).stationCleared).toBeUndefined();
   });
 
+  it("marks a non-empty station choice as narrowed, and the default as not", () => {
+    const index = new ProximityIndex([SOKA], PLACE_CATALOG);
+    expect(applySelection(SOKA, 0, index, DEFAULT_SELECTION).stationNarrowed).toBeUndefined();
+    const id = placesInCategory("station")[0].id;
+    const narrowed = applySelection(SOKA, 0, index, { byParameter: { ...DEFAULT_SELECTION.byParameter, station: [id] } });
+    expect(narrowed.stationNarrowed).toBe(true);
+    expect(narrowed.stationCleared).toBeUndefined();
+    // Choosing again lifts the mark, and clearing is not narrowing.
+    expect(applySelection(narrowed, 0, index, DEFAULT_SELECTION).stationNarrowed).toBeUndefined();
+    expect(applySelection(narrowed, 0, index, { byParameter: { ...DEFAULT_SELECTION.byParameter, station: [] } }).stationNarrowed).toBeUndefined();
+  });
+
   it("is described as not scored, not as the nearest of all", () => {
     const none = { byParameter: { ...DEFAULT_SELECTION.byParameter, station: [] } };
     expect(describeSelection(none, "station", PLACE_CATALOG)).toBe("none chosen · not scored");

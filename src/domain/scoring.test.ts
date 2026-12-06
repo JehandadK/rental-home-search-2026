@@ -186,6 +186,7 @@ describe("scoreListing", () => {
       advertisedStation: "新田駅",
       stationWalkMin: 3,
       station: prox("草加", 18),
+      stationNarrowed: true,
     };
     const part = scoreListing(listing, DEFAULT_CONFIG).parts.find((p) => p.key === "station");
     expect(part?.value).toBeCloseTo(18, 4);
@@ -363,7 +364,29 @@ describe("the station criterion", () => {
     }
     expect(station(makeListing({ advertisedStation: "鶴ケ島", stationWalkMin: 5, station: prox("鶴ヶ島", 18) })).value).toBe(5);
     expect(station(makeListing({ advertisedStation: "武蔵野線東川口駅", stationWalkMin: 6, station: prox("東川口", 18) })).value).toBe(6);
-    expect(station(makeListing({ advertisedStation: "草加駅", stationWalkMin: 4, station: measured })).value).toBeCloseTo(18, 4);
+    expect(station(makeListing({ advertisedStation: "草加駅", stationWalkMin: 4, station: measured, stationNarrowed: true })).value).toBeCloseTo(18, 4);
+  });
+
+  it("scores the nearer of the ad's station and the measured one when no station is picked", () => {
+    // 徒歩6分 to 西川口 (not in the catalogue) beats the 18 minute estimate to 草加.
+    const near = station(makeListing({ advertisedStation: "西川口駅", stationWalkMin: 6, station: prox("草加", 18) }));
+    expect(near.value).toBe(6);
+    expect(near.detail).toBe("西川口駅");
+    // A nearer measured station beats a longer advertised walk.
+    const far = station(makeListing({ advertisedStation: "西川口駅", stationWalkMin: 25, station: prox("草加", 18) }));
+    expect(far.value).toBeCloseTo(18, 4);
+    expect(far.detail).toBe("草加");
+    // With only an advertised walk there is nothing to compare it with.
+    expect(station(makeListing({ advertisedStation: "蕨駅", stationWalkMin: 7 })).value).toBe(7);
+    expect(station(makeListing({ advertisedStation: "蕨駅", stationWalkMin: 7 })).detail).toBe("蕨駅");
+  });
+
+  it("keeps the estimate when specific stations were chosen, and skips when none were", () => {
+    const narrowed = makeListing({ advertisedStation: "西川口駅", stationWalkMin: 6, station: prox("草加", 18), stationNarrowed: true });
+    expect(station(narrowed).value).toBeCloseTo(18, 4);
+    expect(station(narrowed).detail).toBe("草加");
+    const cleared = makeListing({ advertisedStation: "西川口駅", stationWalkMin: 6, station: prox("草加", 18), stationCleared: true });
+    expect(station(cleared).value).toBeNull();
   });
 
   it("reads the advertised 徒歩分 as a route at 80 m a minute, whatever the walking speed", () => {

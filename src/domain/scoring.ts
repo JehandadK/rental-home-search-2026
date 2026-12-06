@@ -78,30 +78,46 @@ export const japanYear = (now: Date): number => new Date(now.getTime() + 9 * 3_6
 export const ADVERTISED_WALK_M_PER_MIN = 80;
 
 /**
- * The station time prefers the agent-listed 徒歩分 (a real measured route)
- * over the coordinate estimate — but only when the advertised station is the
- * one being measured. If the dashboard has narrowed the station set to a
- * different station, the advertised figure describes the wrong walk and the
- * coordinate estimate is the honest answer. With no station chosen at all
- * the criterion is off, and the advertised figure is not scored either.
+ * The station time and the station it refers to. The agent-listed 徒歩分 (a
+ * real measured route) is preferred over the coordinate estimate whenever it
+ * describes the station being measured, or the ad names no station.
+ *
+ * When the ad names a different station, the rule depends on the choice:
+ * - narrowed to specific stations: the advertised figure describes a walk the
+ *   user did not ask about, so only the estimate to the measured station counts;
+ * - not narrowed: the criterion means "minutes to the nearest station", and
+ *   both are walks to a real station. The catalogue covers only part of the
+ *   region, so the ad's station is often missing from it and the measured one
+ *   far away; the shorter of the two is used;
+ * - no station chosen at all (cleared): the criterion is off, so null.
  */
-function effectiveStationMinutes(listing: EnrichedListing, config: ScoringConfig): number | null {
-  if (listing.stationCleared) return null;
+function effectiveStationMinutes(
+  listing: EnrichedListing,
+  config: ScoringConfig,
+): { minutes: number | null; name: string | undefined } {
+  const measuredName = listing.station?.name;
+  if (listing.stationCleared) return { minutes: null, name: measuredName };
+
+  const estimate = travelMinutesOf(listing.station, config);
+  // The advertised 徒歩分 is a route length at 80 m a minute. Turn it back
+  // into the household's own minutes, on foot or by bicycle, so it is
+  // expressed at the same speed as every estimated distance.
+  const advertised = listing.stationWalkMin != null
+    ? round1((listing.stationWalkMin * ADVERTISED_WALK_M_PER_MIN) / travelSpeed(config))
+    : null;
+  const advertisedName = listing.advertisedStation ?? undefined;
+
   // Only distrust the advertised figure when we can *prove* it describes a
   // different station than the one now being measured. If the ad's station
   // is unknown, the measured route is still the best evidence we have.
   const advertisedMismatch =
-    listing.advertisedStation != null &&
-    listing.station?.name != null &&
-    !isSameStation(listing.advertisedStation, listing.station.name);
+    advertisedName != null && measuredName != null && !isSameStation(advertisedName, measuredName);
 
-  if (listing.stationWalkMin != null && !advertisedMismatch) {
-    // The advertised 徒歩分 is a route length at 80 m a minute. Turn it back
-    // into the household's own minutes, on foot or by bicycle, so it is
-    // expressed at the same speed as every estimated distance.
-    return round1((listing.stationWalkMin * ADVERTISED_WALK_M_PER_MIN) / travelSpeed(config));
+  if (advertised != null && !advertisedMismatch) return { minutes: advertised, name: advertisedName ?? measuredName };
+  if (advertised != null && !listing.stationNarrowed && (estimate == null || advertised <= estimate)) {
+    return { minutes: advertised, name: advertisedName };
   }
-  return travelMinutesOf(listing.station, config);
+  return { minutes: estimate, name: measuredName };
 }
 
 /** Building age in years; null when the construction year is unknown. */
@@ -118,7 +134,7 @@ export function scoreListing(listing: EnrichedListing, config: ScoringConfig, no
   const { weights, walkZeroMinutes: zero } = config;
   const age = buildingAge(listing, now);
   const childcare = config.includeHoikuen ? listing.childcareAny : listing.kindergarten;
-  const stationMin = effectiveStationMinutes(listing, config);
+  const { minutes: stationMin, name: stationName } = effectiveStationMinutes(listing, config);
   const poi1Min = travelMinutesOf(listing.poi1, config);
   const poi2Min = travelMinutesOf(listing.poi2, config);
   const carAuctionMin = travelMinutesOf(listing.carAuction, config);
@@ -237,7 +253,7 @@ export function scoreListing(listing: EnrichedListing, config: ScoringConfig, no
       value: stationMin,
       score: stationMin != null ? walkScore(stationMin, zero.station) : null,
       weight: weights.station,
-      detail: listing.station?.name,
+      detail: stationName,
     },
     {
       key: "busStop",

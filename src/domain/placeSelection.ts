@@ -76,6 +76,10 @@ export function applySelection(
   // Say when the choice is empty, so the scorer skips it like the others.
   if (allowedSets.station?.size === 0) next.stationCleared = true;
   else delete next.stationCleared;
+  // A non-empty choice narrows the stations; the scorer then ignores the ad's
+  // walk to a station outside it.
+  if (allowedSets.station && allowedSets.station.size > 0) next.stationNarrowed = true;
+  else delete next.stationNarrowed;
 
   // Childcare has a second view: "any facility including 保育園". When the
   // user has hand-picked facilities, both views honour that pick.

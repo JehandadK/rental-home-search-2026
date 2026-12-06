@@ -279,6 +279,12 @@ export interface EnrichedListing extends RawListing {
    * the station criterion is switched off, so the ad's 徒歩分 is not scored.
    */
   stationCleared?: boolean;
+  /**
+   * The place choice narrowed the stations to specific ones. Then the ad's
+   * 徒歩分 counts only when its station is the measured one; otherwise (no
+   * narrowing) it is a walk to a real station and may beat the estimate.
+   */
+  stationNarrowed?: boolean;
   busStop?: Proximity;
   school?: Proximity;
   /** Nearest 幼稚園/認定こども園 (daycare excluded). */
