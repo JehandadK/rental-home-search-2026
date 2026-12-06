@@ -49,6 +49,27 @@ describe("normalizeListingAttributes", () => {
   });
 });
 
+describe("parking", () => {
+  const states = (...features: string[]) => {
+    const home = { ...listing(features), attributes: normalizeListingAttributes(listing(features)) };
+    return [featureState(home, "parkingAvailable"), featureState(home, "parkingFree")];
+  };
+
+  it("reads a free space as parking, not as none (無料 is not 無)", () => {
+    expect(states("駐車場1台無料")).toEqual([true, true]);
+    expect(states("駐車場有(無料)")).toEqual([true, true]);
+  });
+
+  it("still reads the portals' ways of saying there is none", () => {
+    for (const none of ["駐車場なし", "駐車場無", "駐車場空無"]) expect(states(none)).toEqual([false, null]);
+  });
+
+  it("does not read across the items of one comma-joined feature string", () => {
+    expect(states("駐車場あり、上階無し、インターネット無料")).toEqual([true, null]);
+    expect(states("エアコン、駐車場なし、インターネット無料")).toEqual([false, null]);
+  });
+});
+
 describe("1st floor or house", () => {
   const unit = (overrides: Partial<EnrichedListing>, floor?: string | null): EnrichedListing => {
     const base = { ...listing([]), ...overrides };

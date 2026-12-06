@@ -49,4 +49,33 @@ describe("parseFeeNotes", () => {
     expect(parseFeeNotes(null).hasAmounts).toBe(false);
     expect(parseFeeNotes("角部屋 町会費200円(月額)").hasAmounts).toBe(true);
   });
+
+  it("costs a total with its own breakdown once, by its items", () => {
+    const fees = parseFeeNotes("合計3.74万円(内訳:害虫駆除費用2.2万円 鍵交換代1.54万円) / サポート 2750円/月");
+    expect(labels(fees.signing)).toEqual(["害虫駆除費用:22000", "鍵交換代:15400"]);
+    expect(sumFees(fees.monthly)).toBe(2_750);
+    // The items keep their own treatment: a cleaning fee inside a breakdown is still the cleaning fee.
+    const withCleaning = parseFeeNotes("合計11万円(内訳:ハウスクリーニング 88,000円(税込) 鍵交換代 22000円)");
+    expect(withCleaning.cleaningYen).toBe(88_000);
+    expect(labels(withCleaning.signing)).toEqual(["鍵交換代:22000"]);
+  });
+
+  it("keeps the stated total alone when its breakdown does not add up to it", () => {
+    // "くらしーど24" + "1.65万円" runs together in the source and reads as 241.65万円.
+    const fees = parseFeeNotes("合計4.4万円(内訳:くらしーど241.65万円 鍵交換代2.75万円) / 町会費 月額400円");
+    expect(labels(fees.signing)).toEqual(["合計:44000"]);
+    expect(sumFees(fees.monthly)).toBe(400);
+  });
+
+  it("takes the lower end of a range, and reads 1万1000円 whole", () => {
+    expect(labels(parseFeeNotes("鍵交換代 22,000円~33,000円").signing)).toEqual(["鍵交換代:22000"]);
+    expect(labels(parseFeeNotes("契約事務手数料1万1000円、鍵交換代1万6,500円").signing)).toEqual(["契約事務手数料:11000", "鍵交換代:16500"]);
+  });
+
+  it("does not make an amount monthly because the next charge starts with 月額", () => {
+    const fees = parseFeeNotes("鍵交換費用:11000円 室内消毒:16500円 月額サポート:1100円");
+    expect(labels(fees.signing)).toEqual(["鍵交換費用:11000", "室内消毒:16500"]);
+    expect(sumFees(fees.monthly)).toBe(1_100);
+    expect(sumFees(parseFeeNotes("決済サービス利用料 440円/月額 更新料 1ヶ月").monthly)).toBe(440);
+  });
 });

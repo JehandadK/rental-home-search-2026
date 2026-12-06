@@ -20,8 +20,9 @@ interface Definition {
 }
 
 export const FEATURE_DEFINITIONS: readonly Definition[] = [
-  { key: "parkingAvailable", category: "parking", labelEn: "Parking available", labelJa: "駐車場あり", yes: /駐車場(?:あり|有|（近隣含む）)|敷地内|近隣\d*m/, no: /駐車場.*(?:なし|無|空無)/ },
-  { key: "parkingFree", category: "parking", labelEn: "Free parking", labelJa: "駐車場無料", yes: /駐車場.*無料|敷地内無料/ },
+  // Within one 、-separated item only, and 無料 (free) is not 無 (none): "駐車場1台無料" is a free space, not no parking.
+  { key: "parkingAvailable", category: "parking", labelEn: "Parking available", labelJa: "駐車場あり", yes: /駐車場(?:あり|有|（近隣含む）)|駐車場[^、,。]*無料|敷地内|近隣\d*m/, no: /駐車場[^、,。]*?(?:なし|空無|無(?!料))/ },
+  { key: "parkingFree", category: "parking", labelEn: "Free parking", labelJa: "駐車場無料", yes: /駐車場[^、,。]*無料|敷地内無料/ },
   { key: "petAllowed", category: "tenancy", labelEn: "Pets allowed / negotiable", labelJa: "ペット可・相談", yes: /ペット(?:可|相談)/, no: /ペット不可/ },
   { key: "bathToiletSeparate", category: "bathroom", labelEn: "Separate bath and toilet", labelJa: "バス・トイレ別", yes: /バス.?トイレ別/ },
   { key: "indoorWasher", category: "comfort", labelEn: "Indoor washing-machine space", labelJa: "室内洗濯機置場", yes: /室内洗濯(?:機)?(?:置|物干)/ },
