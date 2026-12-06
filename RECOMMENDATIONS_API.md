@@ -256,7 +256,7 @@ and the server's `instructions` give the workflow (describe → find places → 
 tweak `request` → rank again). `rental://criteria` and `rental://presets` expose the
 catalogue and presets as resources.
 
-- Built on the SDK's low-level `Server` (1.31.0): `McpServer` only takes zod schemas,
+- Built on the SDK's low-level `Server` (1.32.2): `McpServer` only takes zod schemas,
   and ours are the generated JSON Schema, so `rank_homes`'s input schema *is*
   `requestJsonSchema()`. All tools are annotated read-only and closed-world.
 - Each result is both `structuredContent` and JSON text. A bad request or data still
@@ -403,7 +403,11 @@ be reverted on its own.
    explain, places, resources and an unknown tool. The SDK is pinned at 1.31.0, the
    first release without the OAuth-client credential advisory affecting < 1.31.0
    (13 days old; its dependencies match 1.30.1). None of its 91 packages has an
-   install script.
+   install script. **2026-12-06:** moved to 1.32.2 for four advisories against
+   ≤ 1.31.0 (one request within the size limit could exhaust memory during validation,
+   among them); `npm audit fix` took the SDK's own dependencies (body-parser,
+   @hono/node-server, hono, zod, qs, fast-uri, ip-address, cross-spawn) to fixed
+   releases. `npm audit` reports nothing, with or without dev dependencies.
 5. **Docs and hardening**: README section with curl and MCP examples; auth, CORS,
    limits and rate limiting, the URL data source, and a startup guard for
    non-loopback hosts. **Done 2026-10-13.** Auth, CORS, limits and the loopback
