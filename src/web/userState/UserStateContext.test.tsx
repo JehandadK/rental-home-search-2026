@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBrowserUserStateStore, createMemoryUserStateStore, type UserStateStore } from "./store";
 import { usePersistentState, UserStateProvider, useSaveFailed } from "./UserStateContext";
@@ -101,6 +102,52 @@ describe("usePersistentState across tabs", () => {
     fromOtherTab("unrelated", '["x"]');
     fromOtherTab("shortlist", '["session"]', fakeStorage());
     expect(screen.getByLabelText("here").textContent).toBe("elsewhere");
+  });
+});
+
+describe("usePersistentState and a value stored before its first effect", () => {
+  /** Writes the store from an effect; rendered first, its effect runs before the hook's first one. */
+  function WritesFirst({ store, value }: { store: UserStateStore; value: unknown }) {
+    useEffect(() => { store.write("shortlist", value); }, [store, value]);
+    return null;
+  }
+
+  /** A store with no change events: only the hook's own check can notice the newer value. */
+  function silentStore(initial: Record<string, unknown>) {
+    const values = new Map(Object.entries(initial).map(([key, value]) => [key, JSON.stringify(value)]));
+    const writes: string[] = [];
+    const store: UserStateStore = {
+      read: (key) => (values.has(key) ? JSON.parse(values.get(key)!) : undefined),
+      write: (key, value) => {
+        values.set(key, JSON.stringify(value));
+        writes.push(values.get(key)!);
+        return true;
+      },
+    };
+    return { store, values, writes };
+  }
+
+  it("takes the newer value instead of writing its first-render value over it", () => {
+    const { store, values, writes } = silentStore({ shortlist: ["old"] });
+    render(
+      <UserStateProvider store={store}>
+        <WritesFirst store={store} value={["old", "newer"]} />
+        <Shortlist name="here" />
+      </UserStateProvider>,
+    );
+    expect(screen.getByLabelText("here").textContent).toBe("old,newer");
+    expect(values.get("shortlist")).toBe('["old","newer"]');
+    // Before, the hook's first effect wrote ["old"] back.
+    expect(writes).toEqual(['["old","newer"]']);
+
+    act(() => fireEvent.click(screen.getByRole("button", { name: "add in here" })));
+    expect(values.get("shortlist")).toBe('["old","newer","here2"]');
+  });
+
+  it("still writes its own value when storage did not change", () => {
+    const { store, values } = silentStore({});
+    render(<UserStateProvider store={store}><Shortlist name="here" /></UserStateProvider>);
+    expect(values.get("shortlist")).toBe("[]");
   });
 });
 

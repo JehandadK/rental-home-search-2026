@@ -9,6 +9,7 @@ import {
   type ImportOptions,
   type UserStateBackup,
 } from "./backup";
+import { COLLECTION_IDS, COLLECTIONS } from "../../domain/sharedState/collections";
 import { createMemoryUserStateStore, USER_STATE_KEYS as K } from "./store";
 
 const MERGE: ImportOptions = { mode: "merge", includePreferences: false };
@@ -191,6 +192,58 @@ describe("replace mode", () => {
   it("still sanitises through the decoders", () => {
     const { store } = merged({}, { [K.compare]: ["a", "a", 3, "b", "c", "d", "e"] }, K.compare, { mode: "replace", includePreferences: false });
     expect(store.read(K.compare)).toEqual(["a", "b", "c", "d"]);
+  });
+});
+
+describe("the decisions are the shared collections", () => {
+  /** One entry of every shared collection, as the app stores it. */
+  const everyCollection: Record<(typeof COLLECTION_IDS)[number], unknown> = {
+    marks: { a: "shortlisted" },
+    notes: { a: note("south facing", "2026-11-01T00:00:00.000Z") },
+    compare: ["a"],
+    availabilityMarks: { "suumo:1": avail("gone", "2026-11-01T00:00:00.000Z") },
+    duplicateDecisions: { "a|b": decision("same", "2026-11-01T00:00:00.000Z") },
+    customListings: [listing("c1", "Hand-made")],
+    weightPresets: [preset("p1", "Mine")],
+    urRoomWatch: ["room-1"],
+  };
+  const stored = Object.fromEntries(COLLECTION_IDS.map((id) => [K[id], everyCollection[id]]));
+
+  it("exports and imports every collection in the registry, under the registry's labels and order", () => {
+    const backup = exportUserState(createMemoryUserStateStore(stored));
+    expect(Object.keys(backup.values)).toEqual(COLLECTION_IDS.map((id) => K[id]));
+
+    const plan = planImport(createMemoryUserStateStore(), backup, MERGE);
+    expect(plan.changes.map((change) => change.label)).toEqual(COLLECTION_IDS.map((id) => COLLECTIONS[id].label));
+    expect(plan.changes.map((change) => change.added)).toEqual(COLLECTION_IDS.map(() => 1));
+    expect(Object.keys(plan.writes)).toEqual(COLLECTION_IDS.map((id) => K[id]));
+  });
+
+  it("an import of what is already here changes nothing", () => {
+    const plan = planImport(createMemoryUserStateStore(stored), backupOf(stored), MERGE);
+    expect(plan.writes).toEqual({});
+    expect(plan.changes.map((change) => change.unchanged)).toEqual(COLLECTION_IDS.map(() => 1));
+  });
+
+  it("counts one entry of each in the description", () => {
+    expect(describeBackup(backupOf(stored))).toBe(
+      "1 mark · 1 note · 1 compared · 1 ad check · 1 duplicate answer · 1 custom listing · 1 preset · 1 watched UR room",
+    );
+  });
+
+  it("merges an entry whose id is a name every object inherits", () => {
+    const mine = JSON.parse('{"constructor": {"text": "mine", "viewingAt": null, "updatedAt": "2026-11-01T00:00:00.000Z"}}');
+    const theirs = JSON.parse(
+      '{"constructor": {"text": "theirs", "viewingAt": null, "updatedAt": "2026-11-02T00:00:00.000Z"},'
+      + ' "__proto__": {"text": "also theirs", "viewingAt": null, "updatedAt": "2026-11-02T00:00:00.000Z"}}',
+    );
+    const { value, plan } = merged({ [K.notes]: mine }, { [K.notes]: theirs }, K.notes);
+    const notes = value as Record<string, { text: string }>;
+    expect(Object.keys(notes).sort()).toEqual(["__proto__", "constructor"]);
+    expect(Object.getOwnPropertyDescriptor(notes, "constructor")?.value.text).toBe("theirs");
+    expect(Object.getOwnPropertyDescriptor(notes, "__proto__")?.value.text).toBe("also theirs");
+    expect(Object.getPrototypeOf(notes)).toBe(Object.prototype);
+    expect(plan.changes[0]).toMatchObject({ added: 1, changed: 1 });
   });
 });
 

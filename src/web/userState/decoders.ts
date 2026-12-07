@@ -3,12 +3,15 @@
  * exactly what the pre-M6 loaders returned; anything else (another shape,
  * a hand-edited or corrupt value) falls back to the defaults, field by field
  * where that is safe.
+ *
+ * The decoders of the shared collections (marks, notes, compare list, ad
+ * availability marks, duplicate answers, custom listings, weight presets,
+ * watched UR rooms) live in the domain beside the registry that names them
+ * (domain/sharedState/); they are re-exported here so the app has one place
+ * to import from.
  */
 import { EMPTY_FILTERS, REACH_CAPS, type ListingFilters } from "../../domain/filters";
 import { clampNewWindowDays } from "../../domain/lifecycle";
-import { LISTING_MARKS, type MarkMap } from "../../domain/marks";
-import { isViewingTime, type ListingNote, type NoteMap } from "../../domain/notes";
-import { MAX_COMPARE } from "../../domain/compare";
 import type { PlaceSelection } from "../../domain/placeSelection";
 import type { DistanceParameterKey } from "../../domain/places";
 import {
@@ -17,19 +20,20 @@ import {
   DEFAULT_FEATURE_WEIGHTS,
   type ScoringConfig,
 } from "../../domain/scoringConfig";
-import type { WeightPreset } from "../../domain/weightPresets";
-import type { AvailabilityMap } from "../../domain/availability";
-import type { EnrichedListing } from "../../domain/types";
-import type { DuplicateDecision } from "../../domain/possibleDuplicates";
+import { isPlainObject, objectOrEmpty } from "../../domain/sharedState/decoders";
 import { DEFAULT_UR_ROOMS_FILTERS, type UrRoomsFilters, type UrRoomsSort } from "../../domain/urRoomsView";
 
-type PlainObject = Record<string, unknown>;
-
-export function isPlainObject(value: unknown): value is PlainObject {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-const objectOrEmpty = (value: unknown): PlainObject => (isPlainObject(value) ? value : {});
+export {
+  decodeAvailabilityMarks,
+  decodeCompare,
+  decodeCustomListings,
+  decodeDuplicateDecisions,
+  decodeMarks,
+  decodeNotes,
+  decodeUrRoomWatch,
+  decodeWeightPresets,
+  isPlainObject,
+} from "../../domain/sharedState/decoders";
 
 export function decodeScoringConfig(raw: unknown): ScoringConfig {
   if (!isPlainObject(raw)) return DEFAULT_CONFIG;
@@ -60,88 +64,6 @@ export function decodeFilters(raw: unknown): ListingFilters {
     ...filters, agencies, agencyMode, ur, likelyRented, newWithinDays: clampNewWindowDays(filters.newWithinDays),
     ...Object.fromEntries(REACH_CAPS.map(({ field }) => [field, cap(filters[field])])),
   };
-}
-
-const MARK_KEYS = new Set<string>(LISTING_MARKS.map((mark) => mark.key));
-
-export function decodeMarks(raw: unknown): MarkMap {
-  if (!isPlainObject(raw)) return {};
-  return Object.fromEntries(
-    Object.entries(raw).filter(([, mark]) => typeof mark === "string" && MARK_KEYS.has(mark)),
-  ) as MarkMap;
-}
-
-/** Notes need text or a viewing time; a malformed viewing time is dropped, not the note. */
-export function decodeNotes(raw: unknown): NoteMap {
-  if (!isPlainObject(raw)) return {};
-  const notes: NoteMap = {};
-  for (const [key, note] of Object.entries(raw)) {
-    if (!isPlainObject(note) || typeof note.text !== "string") continue;
-    const viewingAt = isViewingTime(note.viewingAt) ? note.viewingAt : null;
-    if (note.text.trim() === "" && viewingAt == null) continue;
-    const updatedAt = typeof note.updatedAt === "string" ? note.updatedAt : "";
-    notes[key] = { text: note.text, viewingAt, updatedAt } satisfies ListingNote;
-  }
-  return notes;
-}
-
-/** The compare list: distinct listing keys, at most MAX_COMPARE of them. */
-export function decodeCompare(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  return [...new Set(raw.filter((key): key is string => typeof key === "string"))].slice(0, MAX_COMPARE);
-}
-
-/**
- * Saved weight presets need an id, a name and weights. Weights are merged
- * over the defaults like the config's, so a preset saved before a criterion
- * existed still applies cleanly.
- */
-export function decodeWeightPresets(raw: unknown): WeightPreset[] {
-  if (!Array.isArray(raw)) return [];
-  const presets: WeightPreset[] = [];
-  for (const preset of raw) {
-    if (!isPlainObject(preset) || typeof preset.id !== "string" || typeof preset.label !== "string") continue;
-    if (!isPlainObject(preset.weights) || preset.label.trim() === "") continue;
-    if (presets.some((kept) => kept.id === preset.id)) continue;
-    presets.push({
-      id: preset.id,
-      label: preset.label,
-      description: typeof preset.description === "string" ? preset.description : "Saved by you",
-      weights: { ...DEFAULT_CONFIG.weights, ...numbersIn(preset.weights) },
-      featureWeights: { ...DEFAULT_FEATURE_WEIGHTS, ...numbersIn(objectOrEmpty(preset.featureWeights)) },
-      featurePreferences: {
-        ...DEFAULT_FEATURE_PREFERENCES,
-        ...Object.fromEntries(Object.entries(objectOrEmpty(preset.featurePreferences))
-          .filter(([, preference]) => preference === "prefer" || preference === "avoid")),
-      },
-      custom: true,
-    });
-  }
-  return presets;
-}
-
-const numbersIn = (raw: PlainObject) =>
-  Object.fromEntries(Object.entries(raw).filter(([, value]) => typeof value === "number" && Number.isFinite(value)));
-
-/** Hand-made "this ad is gone / still listed" marks; malformed entries are dropped. */
-export function decodeAvailabilityMarks(raw: unknown): AvailabilityMap {
-  if (!isPlainObject(raw)) return {};
-  return Object.fromEntries(Object.entries(raw).filter(([, mark]) =>
-    isPlainObject(mark)
-    && (mark.state === "gone" || mark.state === "listed")
-    && typeof mark.source === "string"
-    && typeof mark.url === "string"
-    && typeof mark.checkedAt === "string" && Number.isFinite(Date.parse(mark.checkedAt))
-    && mark.method === "manual"
-    && typeof mark.evidence === "string",
-  )) as AvailabilityMap;
-}
-
-/** Custom listings must at least have a name and a rent to be scored. */
-export function decodeCustomListings(raw: unknown): EnrichedListing[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((listing): listing is EnrichedListing =>
-    isPlainObject(listing) && typeof listing.name === "string" && typeof listing.rent === "number" && Number.isFinite(listing.rent));
 }
 
 /**
@@ -202,24 +124,6 @@ export function decodeMapAreas(raw: unknown): string[] | null {
 /** Place-name language; Japanese unless English was chosen. */
 export function decodeNameLanguage(raw: unknown): "en" | "ja" {
   return raw === "en" ? "en" : "ja";
-}
-
-/** Duplicate-pair decisions: a verdict, both sides' ad keys and a time; anything else is dropped. */
-export function decodeDuplicateDecisions(raw: unknown): Record<string, DuplicateDecision> {
-  if (!isPlainObject(raw)) return {};
-  const strings = (value: unknown) => Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === "string");
-  return Object.fromEntries(Object.entries(raw).filter(([, decision]) =>
-    isPlainObject(decision)
-    && (decision.verdict === "same" || decision.verdict === "different")
-    && strings(decision.a) && strings(decision.b)
-    && typeof decision.decidedAt === "string",
-  )) as Record<string, DuplicateDecision>;
-}
-
-/** UR rooms being waited for: distinct room ids. */
-export function decodeUrRoomWatch(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  return [...new Set(raw.filter((id): id is string => typeof id === "string" && id !== ""))];
 }
 
 const UR_ROOMS_SORTS: readonly UrRoomsSort[] = ["watched", "often", "recent", "rent", "size", "mosque"];

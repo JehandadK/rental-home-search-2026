@@ -707,7 +707,7 @@ src/
     components/           · PlacePanel, FilterPanel, WeightPanel, ListingTable, MapView, AddListingForm,
                             BriefingBar, ReviewMode, InquiryDraft, BackupPanel
     hooks/                · persisted config, filters, places, marks, custom listings
-    userState/            · the only localStorage adapter (plus an in-memory one for tests); backup.ts exports and merges it
+    userState/            · the only localStorage adapter (plus an in-memory one for tests); backup.ts exports and merges it, taking the decisions from domain/sharedState/
     lib/export.ts         · CSV/Markdown export
   domain/               ← pure, testable logic shared by every layer
     types.ts              · listing, place and score shapes
@@ -724,6 +724,7 @@ src/
     briefing.ts           · what is new, a deal, taken or booked today
     reviewQueue.ts        · the one-at-a-time review session
     inquiry.ts            · the Japanese inquiry message
+    sharedState/          · the decisions that travel between browsers: the registry of shared collections and their decoders
     recommend/            · ranking pipeline, criteria schema, request decoding, explanations
   collectors/           ← fetch, parse and submit observations (suumo/, athome/, roomspot/, nifty/, ur/, enrichment/, shared/)
   data-layer/           ← contracts, ingestion/correction/bootstrap services, per-source policies, lifecycle

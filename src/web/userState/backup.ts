@@ -9,9 +9,11 @@
  * Keys fall into two groups. `lastVisit` is neither: it is per-device and is
  * never exported or imported.
  *
- *  - Decisions (always merged): marks, notes, compare list, ad availability
- *    marks, duplicate answers, custom listings, saved weight presets, watched
- *    UR rooms.
+ *  - Decisions (always merged): the shared collections, exactly as the domain
+ *    registry lists them (domain/sharedState/collections.ts): marks, notes,
+ *    compare list, ad availability marks, duplicate answers, custom listings,
+ *    saved weight presets, watched UR rooms. Their label, decoder and entries
+ *    come from that registry; only the merge rules below are this file's.
  *  - Preferences (merge mode only with `includePreferences`): weights and
  *    assumptions, filters, places, columns, map areas, name language, UR
  *    filters, inquiry profile. Decisions travel; preferences stay.
@@ -39,19 +41,17 @@
 import { MAX_COMPARE } from "../../domain/compare";
 import { listingKey } from "../../domain/listingKey";
 import {
-  decodeAvailabilityMarks,
-  decodeCompare,
-  decodeCustomListings,
-  decodeDuplicateDecisions,
+  COLLECTION_IDS,
+  collectionSpec,
+  type CollectionId,
+  type SharedCollections,
+} from "../../domain/sharedState/collections";
+import {
   decodeFilters,
   decodeMapAreas,
-  decodeMarks,
   decodeNameLanguage,
-  decodeNotes,
   decodeScoringConfig,
   decodeUrRoomsFilters,
-  decodeUrRoomWatch,
-  decodeWeightPresets,
   isPlainObject,
 } from "./decoders";
 import { USER_STATE_KEYS, type UserStateStore } from "./store";
@@ -107,20 +107,19 @@ interface KeySpec<T> {
 
 const json = (value: unknown) => JSON.stringify(value);
 
-const recordEntries = <V>(record: Record<string, V>) =>
-  new Map(Object.entries(record).map(([id, value]) => [id, json(value)]));
-
-const listEntries = (items: readonly string[]) => new Map(items.map((item) => [item, item]));
-
 const wholeEntry = (value: unknown) => new Map([["", json(value)]]);
 
-/** Union of two records; `pick` decides which side's value survives a clash. */
+/**
+ * Union of two records; `pick` decides which side's value survives a clash.
+ * Built through a Map, so an id such as "constructor" or "__proto__" is an
+ * entry like any other and never read from, or written to, a prototype.
+ */
 function mergeRecords<V>(existing: Record<string, V>, incoming: Record<string, V>, pick: (a: V, b: V) => V): Record<string, V> {
-  const merged = { ...existing };
+  const merged = new Map(Object.entries(existing));
   for (const [id, value] of Object.entries(incoming)) {
-    merged[id] = id in existing ? pick(existing[id], value) : value;
+    merged.set(id, merged.has(id) ? pick(merged.get(id) as V, value) : value);
   }
-  return merged;
+  return Object.fromEntries(merged);
 }
 
 const laterWins = <V>(time: (value: V) => string, tie: "existing" | "incoming") => (a: V, b: V) => {
@@ -133,61 +132,48 @@ const laterWins = <V>(time: (value: V) => string, tie: "existing" | "incoming") 
 
 type PlainRecord = Record<string, unknown>;
 
+/** Items by id, the first of each id kept. */
 const keyedBy = <V>(items: readonly V[], id: (item: V) => string): Record<string, V> => {
-  const out: Record<string, V> = {};
-  for (const item of items) out[id(item)] ??= item;
-  return out;
+  const out = new Map<string, V>();
+  for (const item of items) if (!out.has(id(item))) out.set(id(item), item);
+  return Object.fromEntries(out);
 };
 
+/**
+ * How an import merges each shared collection into what is here. A table by
+ * collection id, so a collection added to the registry does not compile until
+ * it has a rule.
+ */
+const MERGE: { readonly [K in CollectionId]: (existing: SharedCollections[K], incoming: SharedCollections[K]) => SharedCollections[K] } = {
+  marks: (a, b) => ({ ...a, ...b }),
+  notes: (a, b) => mergeRecords(a, b, laterWins((note) => note.updatedAt, "existing")),
+  compare: (a, b) => [...new Set([...a, ...b])].slice(0, MAX_COMPARE),
+  availabilityMarks: (a, b) => mergeRecords(a, b, laterWins((mark) => mark.checkedAt, "existing")),
+  duplicateDecisions: (a, b) => mergeRecords(a, b, laterWins((decision) => decision.decidedAt, "incoming")),
+  customListings: (a, b) => Object.values(mergeRecords(keyedBy(a, listingKey), keyedBy(b, listingKey), (mine) => mine)),
+  weightPresets: (a, b) => Object.values(mergeRecords(keyedBy(a, (p) => p.id), keyedBy(b, (p) => p.id), (mine) => mine)),
+  urRoomWatch: (a, b) => [...new Set([...a, ...b])],
+};
+
+/**
+ * A shared collection as a stored key. The storage key is the property of
+ * USER_STATE_KEYS named like the collection, so a collection without one does
+ * not compile either.
+ */
+function decision<K extends CollectionId>(id: K): KeySpec<never> {
+  const { label, decode, entries } = collectionSpec(id);
+  return spec<SharedCollections[K]>({
+    key: USER_STATE_KEYS[id],
+    label,
+    group: "decision",
+    decode,
+    merge: MERGE[id],
+    entries: (value) => new Map([...entries(value)].map(([entryId, entry]) => [entryId, json(entry)])),
+  });
+}
+
 const SPECS: readonly KeySpec<never>[] = [
-  spec({
-    key: USER_STATE_KEYS.marks, label: "Decision marks", group: "decision",
-    decode: decodeMarks,
-    merge: (a, b) => ({ ...a, ...b }),
-    entries: recordEntries,
-  }),
-  spec({
-    key: USER_STATE_KEYS.notes, label: "Notes & viewings", group: "decision",
-    decode: decodeNotes,
-    merge: (a, b) => mergeRecords(a, b, laterWins((note) => note.updatedAt, "existing")),
-    entries: recordEntries,
-  }),
-  spec({
-    key: USER_STATE_KEYS.compare, label: "Compare list", group: "decision",
-    decode: decodeCompare,
-    merge: (a, b) => [...new Set([...a, ...b])].slice(0, MAX_COMPARE),
-    entries: listEntries,
-  }),
-  spec({
-    key: USER_STATE_KEYS.availabilityMarks, label: "Ads marked gone/listed", group: "decision",
-    decode: decodeAvailabilityMarks,
-    merge: (a, b) => mergeRecords(a, b, laterWins((mark) => mark.checkedAt, "existing")),
-    entries: recordEntries,
-  }),
-  spec({
-    key: USER_STATE_KEYS.duplicateDecisions, label: "Duplicate answers", group: "decision",
-    decode: decodeDuplicateDecisions,
-    merge: (a, b) => mergeRecords(a, b, laterWins((decision) => decision.decidedAt, "incoming")),
-    entries: recordEntries,
-  }),
-  spec({
-    key: USER_STATE_KEYS.customListings, label: "Custom listings", group: "decision",
-    decode: decodeCustomListings,
-    merge: (a, b) => Object.values(mergeRecords(keyedBy(a, listingKey), keyedBy(b, listingKey), (mine) => mine)),
-    entries: (listings) => recordEntries(keyedBy(listings, listingKey)),
-  }),
-  spec({
-    key: USER_STATE_KEYS.weightPresets, label: "Saved weight presets", group: "decision",
-    decode: decodeWeightPresets,
-    merge: (a, b) => Object.values(mergeRecords(keyedBy(a, (p) => p.id), keyedBy(b, (p) => p.id), (mine) => mine)),
-    entries: (presets) => recordEntries(keyedBy(presets, (p) => p.id)),
-  }),
-  spec({
-    key: USER_STATE_KEYS.urRoomWatch, label: "Watched UR rooms", group: "decision",
-    decode: decodeUrRoomWatch,
-    merge: (a, b) => [...new Set([...a, ...b])],
-    entries: listEntries,
-  }),
+  ...COLLECTION_IDS.map((id) => decision(id)),
   spec({ key: USER_STATE_KEYS.scoringConfig, label: "Weights & assumptions", group: "preference", decode: decodeScoringConfig, entries: wholeEntry }),
   spec({ key: USER_STATE_KEYS.filters, label: "Filters", group: "preference", decode: decodeFilters, entries: wholeEntry }),
   spec({ key: USER_STATE_KEYS.placeSelection, label: "Places that count", group: "preference", decode: objectOnly, entries: wholeEntry }),
@@ -305,22 +291,27 @@ export function applyImport(store: UserStateStore, plan: ImportPlan): void {
   for (const [key, value] of Object.entries(plan.writes)) store.write(key, value);
 }
 
+/** What one entry of each shared collection is called in a count: singular, plural. */
+const COUNT_NOUNS: { readonly [K in CollectionId]: readonly [one: string, many: string] } = {
+  marks: ["mark", "marks"],
+  notes: ["note", "notes"],
+  compare: ["compared", "compared"],
+  availabilityMarks: ["ad check", "ad checks"],
+  duplicateDecisions: ["duplicate answer", "duplicate answers"],
+  customListings: ["custom listing", "custom listings"],
+  weightPresets: ["preset", "presets"],
+  urRoomWatch: ["watched UR room", "watched UR rooms"],
+};
+
 /** A one-line count of what a backup holds, e.g. "42 marks · 7 notes · 3 compared". */
 export function describeBackup(backup: UserStateBackup): string {
-  const count = (key: string, decode: (raw: unknown) => object | undefined) => {
-    const value = key in backup.values ? decode(backup.values[key]) : undefined;
-    return value == null ? 0 : Array.isArray(value) ? value.length : Object.keys(value).length;
-  };
-  const parts: [number, string, string][] = [
-    [count(USER_STATE_KEYS.marks, decodeMarks), "mark", "marks"],
-    [count(USER_STATE_KEYS.notes, decodeNotes), "note", "notes"],
-    [count(USER_STATE_KEYS.compare, decodeCompare), "compared", "compared"],
-    [count(USER_STATE_KEYS.availabilityMarks, decodeAvailabilityMarks), "ad check", "ad checks"],
-    [count(USER_STATE_KEYS.duplicateDecisions, decodeDuplicateDecisions), "duplicate answer", "duplicate answers"],
-    [count(USER_STATE_KEYS.customListings, decodeCustomListings), "custom listing", "custom listings"],
-    [count(USER_STATE_KEYS.weightPresets, decodeWeightPresets), "preset", "presets"],
-    [count(USER_STATE_KEYS.urRoomWatch, decodeUrRoomWatch), "watched UR room", "watched UR rooms"],
-  ];
-  const shown = parts.filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+  const shown: string[] = [];
+  for (const id of COLLECTION_IDS) {
+    const key = USER_STATE_KEYS[id];
+    if (!(key in backup.values)) continue;
+    const { decode, entries } = collectionSpec(id);
+    const n = entries(decode(backup.values[key])).size;
+    if (n > 0) shown.push(`${n} ${COUNT_NOUNS[id][n === 1 ? 0 : 1]}`);
+  }
   return shown.length > 0 ? shown.join(" · ") : "Nothing saved yet";
 }

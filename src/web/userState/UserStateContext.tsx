@@ -68,19 +68,42 @@ export function useSaveFailed(): boolean {
 /**
  * State loaded from `key` through `decode`, written back whenever it changes,
  * and reloaded when another tab stores a different value: without that, each
- * tab would write its own stale copy over what the other one saved. `decode`
+ * tab would write its own stale copy over what the other one saved. The same
+ * holds for a value stored before this hook's first effect ran. `decode`
  * receives undefined for a missing or unreadable value and must return a safe
  * value for anything it does not recognise.
  */
 export function usePersistentState<T>(key: string, decode: (raw: unknown) => T): [T, Dispatch<SetStateAction<T>>] {
   const store = useUserStateStore();
-  const [value, setValue] = useState<T>(() => decode(store.read(key)));
+  /** What storage held when this state was first read, to notice a write that lands before the first effect. */
+  const readAtStart = useRef<string | undefined>(undefined);
+  const [value, setValue] = useState<T>(() => {
+    const raw = store.read(key);
+    readAtStart.current = rawText(raw);
+    return decode(raw);
+  });
   const latest = useRef({ value, decode });
   latest.current = { value, decode };
-  /** The value taken from another tab: it is in storage already, so it is not written back. */
+  /** The value taken from storage after another writer changed it: it is there already, so it is not written back. */
   const adopted = useRef<{ value: T } | null>(null);
+  const firstWrite = useRef(true);
 
   useEffect(() => {
+    if (firstWrite.current) {
+      firstWrite.current = false;
+      // Another writer of the store (another tab, code beside this hook) may have stored a newer
+      // value between the first render and this effect, before the listener below existed. Writing
+      // ours would put the older value back over it, so take theirs instead.
+      const raw = store.read(key);
+      if (rawText(raw) !== readAtStart.current) {
+        const next = latest.current.decode(raw);
+        if (!sameJson(next, value)) {
+          adopted.current = { value: next };
+          setValue(next);
+          return;
+        }
+      }
+    }
     if (adopted.current && Object.is(adopted.current.value, value)) return;
     adopted.current = null;
     recordWrite(store, key, store.write(key, value) !== false);
@@ -96,6 +119,14 @@ export function usePersistentState<T>(key: string, decode: (raw: unknown) => T):
   }), [store, key]);
 
   return [value, setValue];
+}
+
+function rawText(raw: unknown): string | undefined {
+  try {
+    return JSON.stringify(raw);
+  } catch {
+    return undefined;
+  }
 }
 
 function sameJson(a: unknown, b: unknown): boolean {
