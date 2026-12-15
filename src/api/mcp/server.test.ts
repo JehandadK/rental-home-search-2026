@@ -9,7 +9,7 @@ import { loadCurrentReferenceModel } from "../../storage/json/currentReference.c
 import { openApiDocument } from "../http/openapi";
 import { createApiService, PLACE_CATEGORIES, PLACE_CATEGORY_HINT, type ApiService } from "../service";
 import { staticSnapshotSource, type Snapshot, type SnapshotSource } from "../snapshot";
-import { createMcpServer, INSTRUCTIONS, MCP_SERVER_NAME } from "./server";
+import { createMcpServer, INSTRUCTIONS, MCP_COMPARE_HOMES, MCP_SERVER_NAME } from "./server";
 
 const make = (id: string, rent: number, layout = "3LDK"): EnrichedListing => ({
   id, name: `Home ${id}`, address: "埼玉県草加市金明町１", city: "Soka", rent, layout, sizeM2: 60,
@@ -33,9 +33,13 @@ afterEach(async () => {
   await Promise.all(clients.splice(0).map((client) => client.close()));
 });
 
-async function connect(service: ApiService = createApiService(staticSnapshotSource(snapshot), { now: NOW }), log?: (line: string) => void) {
+async function connect(
+  service: ApiService = createApiService(staticSnapshotSource(snapshot), { now: NOW }),
+  log?: (line: string) => void,
+  maxResultChars?: number,
+) {
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await createMcpServer(service, { log }).connect(serverSide);
+  await createMcpServer(service, { log, maxResultChars }).connect(serverSide);
   const client = new Client({ name: "test", version: "0" });
   await client.connect(clientSide);
   clients.push(client);
@@ -149,6 +153,57 @@ describe("MCP server", () => {
       expect(criteria, name).toMatchObject({ type: "object" });
       expect(criteria.properties, name).toBeUndefined();
     }
+  });
+
+  it("stops a page at the homes that fit one tool result, and says where it continues", async () => {
+    const service = createApiService(staticSnapshotSource(snapshot), { now: NOW });
+    const whole = await service.recommendations({});
+    expect(whole.results).toHaveLength(3);
+    const size = (value: unknown) => JSON.stringify(value).length;
+    // Room for two of the three homes, and the warning.
+    const budget = size(whole) - size(whole.results[2]) + 250;
+    const client = await connect(service, undefined, budget);
+
+    const first = await client.callTool({ name: "rank_homes", arguments: {} });
+    const page = first.structuredContent as typeof whole;
+    expect(first.isError).toBeFalsy();
+    expect(size(page)).toBeLessThanOrEqual(budget);
+    expect(page.results).toEqual(whole.results.slice(0, 2));
+    expect(page).toMatchObject({ nextOffset: 2, counts: { ranked: 3, returned: 2 } });
+    expect(page.warnings.at(-1)).toMatch(/Returned 2 of the 3 homes on this page.*Continue with page\.offset 2$/);
+    expect(text(first)).toEqual(page);
+
+    const rest = (await client.callTool({ name: "rank_homes", arguments: { page: { offset: page.nextOffset } } })).structuredContent as typeof whole;
+    expect(rest.results).toEqual(whole.results.slice(2));
+    expect(rest).toMatchObject({ nextOffset: null, warnings: [] });
+
+    // From an offset, and in the full view, the page continues from the right home and names the lighter view.
+    const full = await service.recommendations({ view: "full", page: { offset: 1 } });
+    const tight = await connect(service, undefined, size(full) - 1);
+    const cut = (await tight.callTool({ name: "rank_homes", arguments: { view: "full", page: { offset: 1 } } })).structuredContent as typeof whole;
+    expect(cut.results.map((home) => home.rank)).toEqual([2]);
+    expect(cut.nextOffset).toBe(2);
+    expect(cut.warnings.at(-1)).toContain('view "summary"');
+
+    // One home is returned whatever it weighs, and a page that fits is the HTTP API's own answer.
+    const one = (await (await connect(service, undefined, 10)).callTool({ name: "rank_homes", arguments: {} })).structuredContent as typeof whole;
+    expect(one.results).toHaveLength(1);
+    expect((await (await connect(service)).callTool({ name: "rank_homes", arguments: {} })).structuredContent).toEqual(whole);
+  });
+
+  it("asks for fewer homes when a comparison would not fit one tool result", async () => {
+    const { tools } = await (await connect()).listTools();
+    const keys = (tools.find((tool) => tool.name === "compare_homes")!.inputSchema.properties as Record<string, { maxItems: number }>).keys;
+    expect(keys.maxItems).toBe(MCP_COMPARE_HOMES);
+
+    const service = createApiService(staticSnapshotSource(snapshot), { now: NOW });
+    const three = { keys: ["athome-1", "athome-2", "athome-3"] };
+    const whole = JSON.stringify(await service.compare(three)).length;
+    const client = await connect(service, undefined, Math.floor(whole * 0.7));
+    const refused = await client.callTool({ name: "compare_homes", arguments: three });
+    expect(refused.isError).toBe(true);
+    expect(text(refused)).toMatchObject({ status: 400, errors: [{ path: "keys", message: expect.stringContaining("compare 2 or fewer at a time") }] });
+    expect((await client.callTool({ name: "compare_homes", arguments: { keys: three.keys.slice(0, 2) } })).isError).toBeFalsy();
   });
 
   it("says the data is still loading instead of failing", async () => {

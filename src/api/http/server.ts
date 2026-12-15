@@ -99,6 +99,17 @@ export function createApiHandler(config: ServerConfig): (request: ApiRequest) =>
   /** The API's public base path, e.g. "/v1", or "/api/v1" in the dev server. */
   const base = `${config.mountPath ?? ""}${BASE}`;
 
+  /** True for a request with no Origin (not a browser's), from a page this server serves, or from a configured origin. */
+  const servesOrigin = (headers: ApiRequest["headers"]): boolean => {
+    const { origin, host } = headers;
+    if (!origin || corsOrigins.has("*") || corsOrigins.has(origin)) return true;
+    try {
+      return new URL(origin).host === host?.toLowerCase();
+    } catch {
+      return false;
+    }
+  };
+
   const health = (): Reply => {
     const body = service.health();
     return { status: body.state === "ready" ? 200 : 503, body };
@@ -133,6 +144,10 @@ export function createApiHandler(config: ServerConfig): (request: ApiRequest) =>
     {
       method: "POST", pattern: /^\/v1\/mcp$/, data: true,
       handle: async ({ url, headers, body }) => {
+        // MCP's HTTP transport has a server refuse an Origin it does not serve; the REST routes only withhold the CORS headers.
+        if (!servesOrigin(headers)) {
+          throw new ApiError(403, "Forbidden", "This origin may not call the MCP endpoint; the server allows its own origin and those in API_CORS_ORIGINS");
+        }
         const answer = await handleMcpHttp(service, { url: url.pathname + url.search, headers, body: await body() }, { log });
         const { "content-type": contentType, ...rest } = answer.headers;
         return {

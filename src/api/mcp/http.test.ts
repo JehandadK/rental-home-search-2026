@@ -115,6 +115,29 @@ describe("MCP over HTTP at /v1/mcp", () => {
     expect(foreign.status).toBe(421);
   });
 
+  it("refuses a browser origin it does not serve, as MCP's HTTP transport requires", async () => {
+    const post = (fetchImpl: typeof fetch, origin?: string) => fetchImpl(`${BASE}/v1/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(origin ? { origin } : {}) },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+    const closed = inMemoryFetch();
+    for (const origin of ["https://other.example", "http://127.0.0.1:9999", "null"]) {
+      const refused = await post(closed, origin);
+      expect(refused.status, origin).toBe(403);
+      expect((await refused.json()).detail, origin).toContain("API_CORS_ORIGINS");
+    }
+    // No Origin (an agent, not a browser), a page this server serves, and a configured origin are answered.
+    expect((await post(closed)).status).toBe(200);
+    expect((await post(closed, BASE)).status).toBe(200);
+    expect((await post(inMemoryFetch({ corsOrigins: ["https://agent.example"] }), "https://agent.example")).status).toBe(200);
+    expect((await post(inMemoryFetch({ corsOrigins: ["*"] }), "https://other.example")).status).toBe(200);
+    // The REST routes are unchanged: a foreign origin is answered, without the headers that would let a page read it.
+    const rest = await closed(`${BASE}/v1/presets`, { headers: { origin: "https://other.example" } });
+    expect(rest.status).toBe(200);
+    expect(rest.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
   it("takes one message per request: a batch is refused, so it cannot multiply work or hang", async () => {
     const fetchImpl = inMemoryFetch();
     const response = await fetchImpl(`${BASE}/v1/mcp`, {

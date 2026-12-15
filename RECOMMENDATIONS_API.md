@@ -260,9 +260,28 @@ Errors are RFC 9457 `application/problem+json`, with
 `describe_criteria`, `list_presets`, `find_places`, `rank_homes`, `explain_home`,
 `compare_homes`. `rank_homes` returns the same `scoring` and `request` blocks, so an
 agent can tweak and re-rank in a loop. Each tool description says when to use it,
-and the server's `instructions` give the workflow (describe → find places → rank →
-tweak `request` → rank again). `rental://criteria` and `rental://presets` expose the
-catalogue and presets as resources.
+and the server's `instructions` give the workflow (rank → tweak `request` → rank
+again, with `find_places` for specific places). `rental://criteria` and
+`rental://presets` expose the catalogue and presets as resources.
+
+- **`describe_criteria` is no longer the first call (2026-12-15).** The instructions
+  used to send every agent there first, but an agent's client has already shown it
+  `rank_homes`'s input schema (38 kB), and the catalogue (42 kB, about 12,000 tokens)
+  repeats it field for field. What only the catalogue has is the values the data
+  allows for `filters.cities`, `filters.areas` and `filters.agencies`; the tool's
+  description and the instructions now say to call it for those. A misspelt city is
+  already answered with the allowed list and a "did you mean".
+- **One tool result carries at most 60,000 characters (`MAX_RESULT_CHARS`).** An
+  agent's client refuses a larger one before the model reads it: Claude Code stops at
+  25,000 tokens, and did refuse this server's ten-home `view: "full"` page (150,000
+  characters); `page.limit: 50` was 183,000. So `rank_homes` stops a page at the homes
+  that fit (about 14, or 3 in the full view; always at least one), sets `nextOffset`
+  to the first home left out and adds a warning naming it. The homes and their order
+  are the HTTP API's; only the page is shorter, and a page that fits is unchanged.
+  `compare_homes` takes 4 homes here (`MCP_COMPARE_HOMES`), not the HTTP API's 6: each
+  is explained in full at about 13,000 characters, and a comparison that still does not
+  fit is a 400 on `keys` saying how many do. The HTTP API has no such limit: its
+  callers are programs.
 
 - Built on the SDK's low-level `Server` (1.32.2): `McpServer` only takes zod schemas,
   and ours are the generated JSON Schema, so `rank_homes`'s input schema *is*
@@ -289,7 +308,10 @@ catalogue and presets as resources.
   Stateless: each request gets its own MCP server over the shared snapshot and a JSON
   answer, with no session id and no SSE stream (GET and DELETE answer 405). It is a
   data endpoint, so the rate limit, 64 kB body cap and the loopback Host and
-  client-address checks apply. One JSON-RPC message per request: batches (dropped from MCP in
+  client-address checks apply. A request that names an `Origin` the server does not
+  serve (not its own, not in `API_CORS_ORIGINS`) is answered 403, as the transport
+  requires of a server; the REST routes answer it without the CORS headers, as before.
+  One JSON-RPC message per request: batches (dropped from MCP in
   2025-06-18) let one rate-limited request ask for ~100× the work, and a batch holding
   a request and its own cancel never answered, holding the connection; they get a
   JSON-RPC -32600. A tool whose ranking is stopped at the ranking deadline gets HTTP 504

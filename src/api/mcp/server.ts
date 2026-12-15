@@ -31,11 +31,25 @@ export const MCP_SERVER_NAME = "rental-recommendations";
 
 export const INSTRUCTIONS = [
   "Ranks rental homes (Soka, Koshigaya, Kawaguchi and nearby, Saitama/Tokyo) by the caller's own weighted criteria, and explains every score.",
-  "Workflow: call describe_criteria once to learn every field (labels, units, ranges, defaults, allowed values); call find_places if a criterion should measure to specific schools, mosques or stations; then call rank_homes.",
+  "Workflow: call rank_homes; its input schema lists every field with its unit, range and default. Call describe_criteria only for the values the data allows (cities, areas, agencies), which the schema cannot list, and find_places if a criterion should measure to specific schools, mosques or stations.",
   "Every rank_homes result includes `scoring` (for each criterion: weight, share, where the value came from, and `set`, the request path that changes it) and `request` (the fully resolved request).",
   "To tweak, copy `request`, change one path (e.g. weights.station), and call rank_homes again. Keep view \"summary\" unless you need every detail.",
   "Use explain_home for one home in full (even one your filters hide) and compare_homes for a few side by side. Nothing you send is stored.",
 ].join("\n");
+
+/**
+ * The most JSON text one tool result carries. An agent's client refuses a
+ * larger one before the model sees it: Claude Code stops at 25,000 tokens, and
+ * JSON like ours runs to about 2.5 characters a token. A default page of ten
+ * homes is about 45,000 characters; ten in the full view would be 150,000.
+ */
+export const MAX_RESULT_CHARS = 60_000;
+
+/**
+ * How many homes compare_homes takes here. Each is explained in full, at about
+ * 13,000 characters, so four fit one tool result and the service's six do not.
+ */
+export const MCP_COMPARE_HOMES = Math.min(MAX_COMPARE_HOMES, 4);
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
@@ -51,8 +65,9 @@ function tools(): Tool[] {
       name: "describe_criteria",
       title: "Describe the criteria",
       description:
-        "Every field rank_homes accepts, grouped (preset, weights, features, anchors, travel, moveIn, places, filters, ranking, page, view, state), " +
-        "with EN/JA labels, units, ranges, defaults and the values the data allows (cities, layouts, areas). Call this first.",
+        "The values the data allows for filters.cities, filters.areas and filters.agencies, which rank_homes's input schema cannot list, " +
+        "with every field rank_homes accepts, grouped, with EN/JA labels, units, ranges and defaults. " +
+        "About 40,000 characters and mostly what that schema already says: call it when you need those values, not before every ranking.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       annotations: { title: "Describe the criteria", ...READ_ONLY },
     },
@@ -94,6 +109,8 @@ function tools(): Tool[] {
       description:
         "Rank homes by your criteria; every field is optional (omitted = preset or default). Returns ranked homes with reasons, concerns and a per-criterion " +
         `breakdown, plus \`scoring\` and \`request\` for tweaking. Page with page.limit (≤ ${MAX_PAGE_LIMIT}) and page.offset = nextOffset. ` +
+        `A page too long for one tool result (${MAX_RESULT_CHARS.toLocaleString("en-US")} characters: about 14 homes, or 3 in view "full") stops early:` +
+        "nextOffset continues it and warnings say so. " +
         "When nothing matches, relaxationHints say which single change brings homes back.",
       inputSchema: request,
       annotations: { title: "Rank homes", ...READ_ONLY },
@@ -116,11 +133,11 @@ function tools(): Tool[] {
     {
       name: "compare_homes",
       title: "Compare homes",
-      description: `Up to ${MAX_COMPARE_HOMES} homes side by side under your criteria, each explained in full, with the data gaps they share.`,
+      description: `Up to ${MCP_COMPARE_HOMES} homes side by side under your criteria, each explained in full, with the data gaps they share.`,
       inputSchema: {
         type: "object",
         properties: {
-          keys: { type: "array", items: { type: "string" }, minItems: 1, maxItems: MAX_COMPARE_HOMES, description: "results[].key values" },
+          keys: { type: "array", items: { type: "string" }, minItems: 1, maxItems: MCP_COMPARE_HOMES, description: "results[].key values" },
           criteria,
         },
         required: ["keys"],
@@ -176,6 +193,58 @@ async function withPathPrefix<T>(prefix: string, run: () => Promise<T>): Promise
   }
 }
 
+const jsonLength = (value: unknown): number => JSON.stringify(value).length;
+
+type Ranking = Awaited<ReturnType<ApiService["recommendations"]>>;
+
+/**
+ * A ranking page cut to the homes that fit one tool result. The homes left
+ * out are the next page: nextOffset points at the first of them and a warning
+ * says so, so the agent reads on instead of losing the whole answer. The homes
+ * and their order are the HTTP API's; only the page is shorter. One home is
+ * always returned, whatever it weighs.
+ */
+export function fitPage(ranking: Ranking, maxChars: number): Ranking {
+  const { results } = ranking;
+  if (results.length <= 1 || jsonLength(ranking) <= maxChars) return ranking;
+  // A ranked home's rank is its place in the whole ranking, so the page starts at the first one's.
+  const offset = (results[0].rank ?? 1) - 1;
+  const cut = (kept: number): Ranking => ({
+    ...ranking,
+    counts: { ...ranking.counts, returned: kept },
+    results: results.slice(0, kept),
+    nextOffset: offset + kept,
+    warnings: [
+      ...ranking.warnings,
+      `Returned ${kept} of the ${results.length} homes on this page: more would not fit one tool result (${maxChars} characters). ` +
+        `Continue with page.offset ${offset + kept}` + (ranking.request.view === "full" ? ', or use view "summary" for more homes a page' : ""),
+    ],
+  });
+  // What the answer weighs before any home, with room for the digits the warning's numbers gain.
+  let used = jsonLength(cut(0)) + 16;
+  let kept = 0;
+  for (const result of results) {
+    used += jsonLength(result) + 1;
+    if (kept > 0 && used > maxChars) break;
+    kept++;
+  }
+  return kept === results.length ? ranking : cut(kept);
+}
+
+type Comparison = Awaited<ReturnType<ApiService["compare"]>>;
+
+/** A comparison too long for one tool result is the request's to fix: it says how many homes do fit. */
+function fitComparison(comparison: Comparison, maxChars: number): Comparison {
+  const length = jsonLength(comparison);
+  const homes = comparison.homes.length;
+  if (length <= maxChars || homes <= 1) return comparison;
+  const fits = Math.max(1, Math.floor(homes * (maxChars / length)));
+  throw badRequest("Too many homes for one answer", [{
+    path: "keys",
+    message: `these ${homes} homes come to ${length} characters and one tool result carries ${maxChars}; compare ${fits} or fewer at a time`,
+  }]);
+}
+
 const ok = (body: object): CallToolResult => ({
   content: [{ type: "text", text: JSON.stringify(body) }],
   structuredContent: body as Record<string, unknown>,
@@ -200,10 +269,13 @@ export interface McpServerOptions {
   log?: (line: string) => void;
   /** Called when a tool's ranking was stopped at the ranking deadline (a 504 from the service). */
   onDeadline?: (error: ApiError) => void;
+  /** The most JSON text one tool result carries; MAX_RESULT_CHARS unless a test sets it. */
+  maxResultChars?: number;
 }
 
 export function createMcpServer(service: ApiService, options: McpServerOptions = {}): Server {
   const log = options.log ?? (() => {});
+  const maxResultChars = options.maxResultChars ?? MAX_RESULT_CHARS;
   const server = new Server(
     { name: MCP_SERVER_NAME, title: "Rental home recommendations", version: options.version ?? "1.0.0" },
     { capabilities: { tools: {}, resources: {} }, instructions: INSTRUCTIONS },
@@ -226,7 +298,7 @@ export function createMcpServer(service: ApiService, options: McpServerOptions =
         case "find_places":
           return ok(service.places(placesQuery(args)));
         case "rank_homes":
-          return ok(await service.recommendations(args));
+          return ok(fitPage(await service.recommendations(args), maxResultChars));
         case "explain_home":
           noOtherArgs(args, ["key", "criteria"]);
           if (typeof args.key !== "string" || args.key === "") {
@@ -234,7 +306,7 @@ export function createMcpServer(service: ApiService, options: McpServerOptions =
           }
           return ok(await withPathPrefix("criteria", () => service.explain(args.key as string, args.criteria)));
         case "compare_homes":
-          return ok(await service.compare(args));
+          return ok(fitComparison(await service.compare(args), maxResultChars));
         default:
           throw new McpError(ErrorCode.InvalidParams, `Unknown tool ${name}; tools: ${toolList.map((tool) => tool.name).join(", ")}`);
       }
