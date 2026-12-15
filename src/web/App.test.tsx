@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReferenceDataSnapshot } from "../data-layer/contracts";
 import type { EnrichedListing } from "../domain/types";
+import { listingKey } from "../domain/listingKey";
 import { App } from "./App";
 import { createStaticWebDataClient } from "./data/staticClient";
 import { WebDataBoundary } from "./data/WebDataBoundary";
@@ -153,6 +154,57 @@ describe("user state across reloads", () => {
     expect(within(reloaded).getAllByRole("columnheader", { name: /Fixture House/ })).toHaveLength(2);
     expect(within(reloaded).getByText("filtered out")).toBeTruthy();
     expect(within(reloaded).getByText("Ask about parking")).toBeTruthy();
+  });
+
+  it("opens a home from a #home=<key> link: pinned to Compare, then the hash is cleared", async () => {
+    const store = createMemoryUserStateStore();
+    const house = FIXTURE_LISTINGS[1];
+    const key = listingKey(house);
+    window.history.replaceState(null, "", `/#home=${encodeURIComponent(key)}`);
+    await renderApp(FIXTURE_REFERENCE, FIXTURE_LISTINGS, store);
+    expect(store.read(USER_STATE_KEYS.compare)).toEqual([key]);
+    expect(within(screen.getByRole("region", { name: "Compare homes" })).getByRole("columnheader", { name: new RegExp(house.name) })).toBeTruthy();
+    expect(window.location.hash).toBe("");
+
+    // A link followed while the page is open works too, and does not pin a home twice.
+    act(() => { window.location.hash = `#home=${encodeURIComponent(key)}`; window.dispatchEvent(new HashChangeEvent("hashchange")); });
+    expect(store.read(USER_STATE_KEYS.compare)).toEqual([key]);
+    expect(window.location.hash).toBe("");
+
+    // A key the data does not hold is left alone.
+    act(() => { window.location.hash = "#home=never-was"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
+    expect(store.read(USER_STATE_KEYS.compare)).toEqual([key]);
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("opens a linked home the filters hide in Compare, and scrolls there", async () => {
+    const store = createMemoryUserStateStore({ [USER_STATE_KEYS.filters]: { rentMax: 1_000 } });
+    const house = FIXTURE_LISTINGS[1];
+    const key = listingKey(house);
+    const scrolled = vi.spyOn(window.HTMLElement.prototype, "scrollIntoView");
+    window.history.replaceState(null, "", `/#home=${encodeURIComponent(key)}`);
+    await renderApp(FIXTURE_REFERENCE, FIXTURE_LISTINGS, store);
+    const panel = await screen.findByRole("region", { name: "Compare homes" });
+    expect(within(panel).getByRole("columnheader", { name: new RegExp(house.name) })).toBeTruthy();
+    await waitFor(() => expect(scrolled.mock.contexts).toContain(document.getElementById("compare")));
+    expect(store.read(USER_STATE_KEYS.compare)).toEqual([key]);
+    expect(window.location.hash).toBe("");
+    scrolled.mockRestore();
+  });
+
+  it("opens a linked home on its own when the filters hide it and Compare is full", async () => {
+    const pinned = [1, 2, 3, 4].map((n) => ({ ...FIXTURE_LISTINGS[0], id: `pinned-${n}`, name: `Pinned House ${n}` }));
+    const linked = { ...FIXTURE_LISTINGS[0], id: "linked-home", name: "Linked House" };
+    const store = createMemoryUserStateStore({
+      [USER_STATE_KEYS.filters]: { rentMax: 1_000 },
+      [USER_STATE_KEYS.compare]: pinned.map(listingKey),
+    });
+    window.history.replaceState(null, "", "/#home=linked-home");
+    await renderApp(FIXTURE_REFERENCE, [...pinned, linked], store);
+    const review = await screen.findByRole("dialog", { name: /Linked home/ });
+    expect(within(review).getByRole("article", { name: "Linked House" })).toBeTruthy();
+    expect(store.read(USER_STATE_KEYS.compare)).toEqual(pinned.map(listingKey));
+    expect(window.location.hash).toBe("");
   });
 
   it("unpins compared homes that have left the data", async () => {

@@ -715,7 +715,11 @@ export const MapView = memo(function MapView({
       // The listing sits in a hidden area, so there is nothing to pan to: say so instead.
       const cityName = allItems.find(({ listing }) => listingKey(listing) === centerTarget.key)?.listing.city;
       const city = reference.cities.find((candidate) => candidate.name === cityName);
-      if (city) setHiddenTarget({ id: city.id, name: cityName ?? city.name });
+      if (city) {
+        setHiddenTarget({ id: city.id, name: cityName ?? city.name });
+        // Bring the notice into view: the request may come from far down the page, or from a link.
+        canvasRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
       return;
     }
     setHiddenTarget(null);

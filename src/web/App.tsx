@@ -18,6 +18,7 @@ import {
 } from "../domain/possibleDuplicates";
 import { summarizeMarks } from "../domain/marks";
 import { listingKey } from "../domain/listingKey";
+import { MAX_COMPARE } from "../domain/compare";
 import {
   buildProximityIndex,
   byScoreDesc,
@@ -515,6 +516,21 @@ export function App({ data }: { data: WebData }) {
     else centerMapOn(key, lat, lon);
   }, [centerMapOn, listingsByKey, leadOf]);
 
+  /** The pinned home the page should scroll to once Compare shows it. */
+  const [compareJump, setCompareJump] = useState<string | null>(null);
+  useEffect(() => {
+    if (!compareJump || !compare.includes(compareJump)) return;
+    document.getElementById("compare")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    setCompareJump(null);
+  }, [compareJump, compare]);
+  /** A home the filters hide and Compare has no room for is opened on its own. */
+  const openHidden = useCallback(
+    (listing: EnrichedListing) => openReview("Linked home", [{ listing, score: scoreListing(listing, config) }]),
+    [openReview, config],
+  );
+
+  useHomeLink({ listingsByKey, leadOf, compare, toggleCompare, visibleKeys, showListing, showInCompare: setCompareJump, openHidden });
+
   return (
     <>
       <header className={styles.header} inert={drawerOpen ? true : undefined}>
@@ -745,6 +761,49 @@ function useUnchangedExcept<T extends object>(value: T, ignored: ReadonlySet<str
     .some((key) => !ignored.has(key) && !Object.is(before[key], now[key]));
   if (changed) held.current = value;
   return held.current;
+}
+
+const HOME_HASH_PREFIX = "#home=";
+
+/**
+ * An address ending in #home=<key> opens that home, whatever the filters say.
+ * It is pinned to Compare (while there is room) so no filter can hide it.
+ * A home the filters show is selected and the map is centred on it; one they
+ * hide is shown where it can be seen: in Compare, or on its own when Compare
+ * is full. The hash is then cleared, so a reload does not open it again.
+ * A key the data does not hold (yet) leaves the hash alone until it loads.
+ */
+function useHomeLink({ listingsByKey, leadOf, compare, toggleCompare, visibleKeys, showListing, showInCompare, openHidden }: {
+  listingsByKey: ReadonlyMap<string, EnrichedListing>;
+  leadOf: Parameters<typeof shownKey>[0]["leadOf"];
+  compare: readonly string[];
+  toggleCompare: (key: string) => void;
+  /** The homes the filters currently show. */
+  visibleKeys: ReadonlySet<string>;
+  showListing: (listing: EnrichedListing) => void;
+  showInCompare: (key: string) => void;
+  openHidden: (listing: EnrichedListing) => void;
+}) {
+  useEffect(() => {
+    const open = () => {
+      const { hash, pathname, search } = window.location;
+      if (!hash.startsWith(HOME_HASH_PREFIX)) return;
+      let key: string;
+      try { key = decodeURIComponent(hash.slice(HOME_HASH_PREFIX.length)); } catch { return; }
+      const listing = listingsByKey.get(shownKey({ leadOf }, key));
+      if (!listing) return;
+      const shown = listingKey(listing);
+      const pinned = compare.includes(shown) || compare.length < MAX_COMPARE;
+      if (!compare.includes(shown) && pinned) toggleCompare(shown);
+      if (visibleKeys.has(shown)) showListing(listing);
+      else if (pinned) showInCompare(shown);
+      else openHidden(listing);
+      window.history.replaceState(null, "", `${pathname}${search}`);
+    };
+    open();
+    window.addEventListener("hashchange", open);
+    return () => window.removeEventListener("hashchange", open);
+  }, [listingsByKey, leadOf, compare, toggleCompare, visibleKeys, showListing, showInCompare, openHidden]);
 }
 
 const UR_ROOMS_HASH = "#ur-rooms";
