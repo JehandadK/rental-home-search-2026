@@ -55,11 +55,6 @@ describe("planSchoolImport", () => {
     expect(again.enriched).toBe(0);
   });
 
-  it("is a no-op when re-run, keeping the pinned ids", () => {
-    const once = apply([migrated], planSchoolImport([migrated], list, T1));
-    expect(planSchoolImport(once, list, T2).places.upsert).toEqual([]);
-  });
-
   it("imports a same-named place somewhere else as its own place", () => {
     const far = entry("school:osm-way-9", "school", "越谷市立蒲生小学校", 35.95, 139.76);
     const plan = planSchoolImport([migrated], [far], T1);

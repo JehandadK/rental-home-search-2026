@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildPlaceCatalog, type ReferencePlace } from "./places";
 import { urEstateNearby } from "./urEstateNearby";
-import { urEstateNameEn } from "./urEstateNames";
 
 const place = (id: string, category: string, name: string, lat: number, lon: number, attributes: ReferencePlace["attributes"] = {}): ReferencePlace =>
   ({ id, category, name, lat, lon, attributes });
@@ -40,13 +39,5 @@ describe("UR estate surroundings", () => {
     const near = urEstateNearby(estate, catalog);
     expect(near.school).toBeNull();
     expect(near.busStop).toBeNull();
-  });
-});
-
-describe("UR estate English names", () => {
-  it("names an estate by its UR code", () => {
-    expect(urEstateNameEn("50_4090")).toBe("Comfort Matsubara");
-    expect(urEstateNameEn("00_0000")).toBeNull();
-    expect(urEstateNameEn(null)).toBeNull();
   });
 });

@@ -1,18 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  markMeta,
   markRank,
   matchesMarkFilter,
   summarizeMarks,
   type ListingMark,
 } from "./marks";
-
-describe("mark metadata", () => {
-  it("looks up a mark's metadata", () => {
-    expect(markMeta("taken")?.labelJa).toBe("成約済");
-    expect(markMeta(undefined)).toBeNull();
-  });
-});
 
 describe("matchesMarkFilter", () => {
   const cases: [ListingMark | undefined, boolean, boolean, boolean, boolean, boolean][] = [
@@ -25,23 +17,15 @@ describe("matchesMarkFilter", () => {
     [undefined, true, true, false, true, false],
   ];
 
-  it.each(cases)(
-    "mark %s",
-    (
-      mark: ListingMark | undefined,
-      all: boolean,
-      hideRuledOut: boolean,
-      shortlist: boolean,
-      unmarked: boolean,
-      ruledOut: boolean,
-    ) => {
-      expect(matchesMarkFilter(mark, "all")).toBe(all);
-      expect(matchesMarkFilter(mark, "hideRuledOut")).toBe(hideRuledOut);
-      expect(matchesMarkFilter(mark, "shortlist")).toBe(shortlist);
-      expect(matchesMarkFilter(mark, "unmarked")).toBe(unmarked);
-      expect(matchesMarkFilter(mark, "ruledOut")).toBe(ruledOut);
-    },
-  );
+  it("shows each mark under the filters that should include it", () => {
+    for (const [mark, all, hideRuledOut, shortlist, unmarked, ruledOut] of cases) {
+      expect(matchesMarkFilter(mark, "all"), String(mark)).toBe(all);
+      expect(matchesMarkFilter(mark, "hideRuledOut"), String(mark)).toBe(hideRuledOut);
+      expect(matchesMarkFilter(mark, "shortlist"), String(mark)).toBe(shortlist);
+      expect(matchesMarkFilter(mark, "unmarked"), String(mark)).toBe(unmarked);
+      expect(matchesMarkFilter(mark, "ruledOut"), String(mark)).toBe(ruledOut);
+    }
+  });
 });
 
 describe("markRank", () => {

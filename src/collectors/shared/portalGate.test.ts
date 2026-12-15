@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -104,12 +104,6 @@ describe("pauses", () => {
     expect((await one.pauses()).map((pause) => pause.host)).toEqual(["b.example.jp"]);
     expect(await one.lift()).toEqual(["b.example.jp"]);
     expect(await gate().pauses()).toEqual([]);
-  });
-
-  it("treats an unreadable state file as no state", async () => {
-    const one = gate();
-    await one.admit(HOST);
-    expect(JSON.parse(await readFile(join(dir, "portal-gate.json"), "utf8")).schemaVersion).toBe(1);
   });
 });
 

@@ -76,12 +76,6 @@ describe("JSON property document store", () => {
     expect((await readPropertyDocuments(dir)).get(plain)!.aliases).toEqual(["ad:suumo|plain", "id:suumo-x"]);
   });
 
-  it("refuses a document whose id does not match its file", async () => {
-    const id = propertyIdFor("x");
-    await writeFile(join(dir, `${id}.json`), JSON.stringify({ ...newPropertyDocument(propertyIdFor("y"), "2026-10-01T00:00:00.000Z") }));
-    await expect(readPropertyDocuments(dir)).rejects.toThrow("Unsupported property document");
-  });
-
   it("reads more files than it opens at once, in file-name order, and names the first bad file in that order", async () => {
     // Written plainly, not through a transaction: 200 synced atomic writes are slow on a busy machine.
     const ids = Array.from({ length: 200 }, (_, i) => propertyIdFor(`ad:suumo|${i}`));

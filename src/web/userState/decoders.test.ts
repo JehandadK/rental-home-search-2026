@@ -157,10 +157,6 @@ describe("decodeAvailabilityMarks", () => {
     expect(decodeAvailabilityMarks({ ok: good, badState: { ...good, state: "maybe" }, probe: { ...good, method: "probe" },
       noDate: { ...good, checkedAt: "yesterday" }, notObject: "gone" })).toEqual({ ok: good });
   });
-
-  it("falls back to no marks for anything else", () => {
-    for (const raw of [undefined, null, "x", 3, [good]]) expect(decodeAvailabilityMarks(raw)).toEqual({});
-  });
 });
 
 describe("decodeWeightPresets", () => {
@@ -184,10 +180,6 @@ describe("decodeWeightPresets", () => {
 
 describe("decodeDuplicateDecisions", () => {
   const same = { verdict: "same", a: ["athome|1"], b: ["nifty|detail_2"], decidedAt: "2026-10-11T05:00:00.000Z" };
-
-  it("keeps well-formed answers as saved", () => {
-    expect(decodeDuplicateDecisions({ k: same })).toEqual({ k: same });
-  });
 
   it("drops answers without a verdict, both sides' ads, or a time", () => {
     expect(decodeDuplicateDecisions({

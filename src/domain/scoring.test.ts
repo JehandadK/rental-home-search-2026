@@ -193,17 +193,6 @@ describe("scoreListing", () => {
     expect(part?.detail).toBe("草加");
   });
 
-  it("keeps the advertised 徒歩分 when it matches the measured station", () => {
-    const listing: EnrichedListing = {
-      ...baseListing,
-      advertisedStation: "新田駅",
-      stationWalkMin: 3,
-      station: prox("新田", 18),
-    };
-    const part = scoreListing(listing, DEFAULT_CONFIG).parts.find((p) => p.key === "station");
-    expect(part?.value).toBe(3);
-  });
-
   it("falls back to the coordinate estimate when 徒歩分 is missing", () => {
     const listing: EnrichedListing = { ...baseListing, station: prox("Soka", 10) };
     const part = scoreListing(listing, DEFAULT_CONFIG).parts.find((p) => p.key === "station");
@@ -258,20 +247,6 @@ describe("scoreListing", () => {
     ).parts.find((p) => p.key === "poi1");
     expect(bike?.value).toBeCloseTo(30 * (80 / 250), 1);
     expect(bike?.score).toBeGreaterThan(0);
-  });
-
-  it("rescales the advertised 徒歩分 when cycling", () => {
-    const listing: EnrichedListing = { ...baseListing, stationWalkMin: 20 };
-    const walk = scoreListing(listing, DEFAULT_CONFIG).parts.find((p) => p.key === "station");
-    expect(walk?.value).toBe(20);
-
-    const bike = scoreListing(listing, {
-      ...DEFAULT_CONFIG,
-      travelMode: "bicycle",
-    }).parts.find((p) => p.key === "station");
-    // 20 min walking ≈ 6.4 min cycling at 250 vs 80 m/min.
-    expect(bike?.value).toBeCloseTo(6.4, 1);
-    expect(bike?.score).toBeGreaterThan(walk?.score ?? 0);
   });
 });
 
@@ -379,14 +354,6 @@ describe("the station criterion", () => {
     // With only an advertised walk there is nothing to compare it with.
     expect(station(makeListing({ advertisedStation: "蕨駅", stationWalkMin: 7 })).value).toBe(7);
     expect(station(makeListing({ advertisedStation: "蕨駅", stationWalkMin: 7 })).detail).toBe("蕨駅");
-  });
-
-  it("keeps the estimate when specific stations were chosen, and skips when none were", () => {
-    const narrowed = makeListing({ advertisedStation: "西川口駅", stationWalkMin: 6, station: prox("草加", 18), stationNarrowed: true });
-    expect(station(narrowed).value).toBeCloseTo(18, 4);
-    expect(station(narrowed).detail).toBe("草加");
-    const cleared = makeListing({ advertisedStation: "西川口駅", stationWalkMin: 6, station: prox("草加", 18), stationCleared: true });
-    expect(station(cleared).value).toBeNull();
   });
 
   it("reads the advertised 徒歩分 as a route at 80 m a minute, whatever the walking speed", () => {

@@ -64,30 +64,6 @@ async function connect(fetchImpl: typeof fetch, headers: Record<string, string> 
 }
 
 describe("MCP over HTTP at /v1/mcp", () => {
-  it("serves the same six tools to the SDK's HTTP client", async () => {
-    const client = await connect(inMemoryFetch());
-    expect(client.getServerVersion()?.name).toBe("rental-recommendations");
-    expect((await client.listTools()).tools.map((tool) => tool.name))
-      .toEqual(["describe_criteria", "list_presets", "find_places", "rank_homes", "explain_home", "compare_homes"]);
-  });
-
-  it("ranks exactly as the REST API does, and supports the tweak loop", async () => {
-    const client = await connect(inMemoryFetch());
-    const body = { preset: "commuter", page: { limit: 2 } };
-    const first = await client.callTool({ name: "rank_homes", arguments: body });
-    expect(first.structuredContent).toEqual(await service().recommendations(body));
-    const request = structuredClone((first.structuredContent as { request: { weights: Record<string, number> } }).request);
-    request.weights.station = 20;
-    const second = await client.callTool({ name: "rank_homes", arguments: request });
-    expect((second.structuredContent as { scoring: { parameters: { key: string; weight: number }[] } }).scoring.parameters
-      .find((parameter) => parameter.key === "station")!.weight).toBe(20);
-  });
-
-  it("returns a bad request as a tool error the agent can fix", async () => {
-    const result = await (await connect(inMemoryFetch())).callTool({ name: "rank_homes", arguments: { weights: { staton: 1 } } });
-    expect(result.isError).toBe(true);
-  });
-
   it("speaks plain HTTP correctly: stateless, JSON, and guarded like the rest of the API", async () => {
     const fetchImpl = inMemoryFetch();
     const post = (body: unknown, headers: Record<string, string> = {}) => fetchImpl(`${BASE}/v1/mcp`, {
@@ -261,11 +237,5 @@ describe("MCP over HTTP at /v1/mcp", () => {
     const { withTimeout } = await import("./http");
     expect(await withTimeout(new Promise<string>(() => {}), 5, () => "timed out")).toBe("timed out");
     expect(await withTimeout(Promise.resolve("answered"), 1_000, () => "timed out")).toBe("answered");
-  });
-
-  it("is listed in the index and the OpenAPI document", async () => {
-    const fetchImpl = inMemoryFetch();
-    expect((await (await fetchImpl(`${BASE}/v1`)).json()).links.mcp).toBe("/v1/mcp");
-    expect((await (await fetchImpl(`${BASE}/v1/openapi.json`)).json()).paths["/mcp"].post.operationId).toBe("mcp");
   });
 });

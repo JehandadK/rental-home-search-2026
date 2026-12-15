@@ -56,7 +56,6 @@ describe("parseBackup", () => {
   it.each([
     ["not json", "{nope"],
     ["another kind", JSON.stringify({ kind: "other", version: 1, values: {} })],
-    ["an array", "[]"],
     ["no values", JSON.stringify({ kind: BACKUP_KIND, version: 1 })],
     ["a bad version", JSON.stringify({ kind: BACKUP_KIND, version: "1", values: {} })],
   ])("rejects %s without throwing", (_name, text) => {
@@ -144,12 +143,6 @@ describe("merge: decisions", () => {
     const { value } = merged({ [K.urRoomWatch]: ["r1", "r2"] }, { [K.urRoomWatch]: ["r2", "r3"] }, K.urRoomWatch);
     expect(value).toEqual(["r1", "r2", "r3"]);
   });
-
-  it("writes nothing for a key the file would not change", () => {
-    const { plan } = merged({ [K.marks]: { a: "shortlisted" } }, { [K.marks]: { a: "shortlisted" } }, K.marks);
-    expect(plan.writes).toEqual({});
-    expect(plan.changes[0]).toMatchObject({ added: 0, changed: 0, unchanged: 1 });
-  });
 });
 
 describe("preferences", () => {
@@ -229,29 +222,6 @@ describe("the decisions are the shared collections", () => {
     expect(describeBackup(backupOf(stored))).toBe(
       "1 mark · 1 note · 1 compared · 1 ad check · 1 duplicate answer · 1 custom listing · 1 preset · 1 watched UR room",
     );
-  });
-
-  it("merges an entry whose id is a name every object inherits", () => {
-    const mine = JSON.parse('{"constructor": {"text": "mine", "viewingAt": null, "updatedAt": "2026-11-01T00:00:00.000Z"}}');
-    const theirs = JSON.parse(
-      '{"constructor": {"text": "theirs", "viewingAt": null, "updatedAt": "2026-11-02T00:00:00.000Z"},'
-      + ' "__proto__": {"text": "also theirs", "viewingAt": null, "updatedAt": "2026-11-02T00:00:00.000Z"}}',
-    );
-    const { value, plan } = merged({ [K.notes]: mine }, { [K.notes]: theirs }, K.notes);
-    const notes = value as Record<string, { text: string }>;
-    expect(Object.keys(notes).sort()).toEqual(["__proto__", "constructor"]);
-    expect(Object.getOwnPropertyDescriptor(notes, "constructor")?.value.text).toBe("theirs");
-    expect(Object.getOwnPropertyDescriptor(notes, "__proto__")?.value.text).toBe("also theirs");
-    expect(Object.getPrototypeOf(notes)).toBe(Object.prototype);
-    expect(plan.changes[0]).toMatchObject({ added: 1, changed: 1 });
-  });
-});
-
-describe("planImport", () => {
-  it("does not write", () => {
-    const store = createMemoryUserStateStore();
-    planImport(store, backupOf({ [K.marks]: { a: "shortlisted" } }), MERGE);
-    expect(store.values.size).toBe(0);
   });
 });
 

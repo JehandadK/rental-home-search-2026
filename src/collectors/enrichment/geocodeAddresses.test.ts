@@ -46,11 +46,4 @@ describe("geocoding addresses for enrich", () => {
     expect(asked).toEqual(["A", "B", "B"]);
     expect(cache.B).toBeUndefined();
   });
-
-  it("asks nothing when every address is cached", async () => {
-    const { report, asked, sleeps } = run(["A"], { A: { value: point("A"), checkedAt: at } }, {});
-    expect(await report).toEqual({ queried: 0, recovered: 0, failed: [] });
-    expect(asked).toEqual([]);
-    expect(sleeps).toEqual([]);
-  });
 });

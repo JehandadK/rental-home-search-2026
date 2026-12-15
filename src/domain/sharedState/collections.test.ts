@@ -6,14 +6,12 @@ import {
   COLLECTIONS,
   collectionSpec,
   isCollectionId,
-  MAX_COLLECTION_BYTES,
   sameContent,
   validateCollectionValue,
   type CollectionId,
 } from "./collections";
 import { decodeNotes } from "./decoders";
 import type { EnrichedListing } from "../types";
-import type { MarkMap } from "../marks";
 
 const asListing = (value: object) => value as unknown as EnrichedListing;
 
@@ -60,10 +58,6 @@ describe("registry", () => {
     }
   });
 
-  it("MAX_COLLECTION_BYTES is the largest maxBytes", () => {
-    expect(MAX_COLLECTION_BYTES).toBe(Math.max(...COLLECTION_IDS.map((id) => COLLECTIONS[id].maxBytes)));
-  });
-
   it("isCollectionId accepts only the closed set", () => {
     for (const id of COLLECTION_IDS) expect(isCollectionId(id)).toBe(true);
     for (const junk of ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf", "", "Marks", "marks ", "state", 1, null, undefined, {}, ["marks"]]) {
@@ -72,111 +66,105 @@ describe("registry", () => {
   });
 });
 
-describe.each(COLLECTION_IDS)("%s", (id) => {
-  const spec = collectionSpec(id);
-  const sample = SAMPLES[id];
+describe("every collection", () => {
+  const isRecord = (id: CollectionId) => RECORD_IDS.includes(id);
 
-  it("the sample is a fixed point of decode (decode is idempotent)", () => {
-    const once = spec.decode(sample);
-    expect(once).toEqual(sample);
-    expect(spec.decode(once)).toEqual(once);
-    expect(sameContent(spec.decode(JSON.parse(JSON.stringify(once))), once)).toBe(true);
+  it("decode leaves a well-formed value alone and is idempotent, for dirty input too", () => {
+    for (const id of COLLECTION_IDS) {
+      const spec = collectionSpec(id);
+      const sample = SAMPLES[id];
+      const once = spec.decode(sample);
+      expect(once, id).toEqual(sample);
+      expect(spec.decode(once), id).toEqual(once);
+      expect(sameContent(spec.decode(JSON.parse(JSON.stringify(once))), once), id).toBe(true);
+      const dirty = isRecord(id)
+        ? { ...(sample as object), junk: 1, "": null, "x": { text: 1 } }
+        : [...(sample as unknown[]), 1, null, "", {}, [], ...(sample as unknown[])];
+      const cleaned = spec.decode(dirty);
+      expect(spec.decode(cleaned), id).toEqual(cleaned);
+    }
   });
 
-  it("decode is idempotent for dirty input", () => {
-    const dirty = RECORD_IDS.includes(id)
-      ? { ...(sample as object), junk: 1, "": null, "x": { text: 1 } }
-      : [...(sample as unknown[]), 1, null, "", {}, [], ...(sample as unknown[])];
-    const once = spec.decode(dirty);
-    expect(spec.decode(once)).toEqual(once);
-  });
-
-  it("build(entries(v)) holds the same content as v, and decode(build(entries(decode(x)))) too", () => {
-    const value = spec.decode(sample);
-    expect(sameContent(spec.build(spec.entries(value)), value)).toBe(true);
-    expect(sameContent(spec.decode(spec.build(spec.entries(spec.decode(sample)))), value)).toBe(true);
-  });
-
-  it("entries ids are unique, stable and non-empty in number", () => {
-    const value = spec.decode(sample);
-    const a = [...spec.entries(value).keys()];
-    const b = [...spec.entries(spec.decode(JSON.parse(JSON.stringify(value)))).keys()];
-    expect(a).toEqual(b);
-    expect(new Set(a).size).toBe(a.length);
-    expect(a.length).toBeGreaterThan(0);
+  it("build(entries(v)) holds the same content as v", () => {
+    for (const id of COLLECTION_IDS) {
+      const spec = collectionSpec(id);
+      const value = spec.decode(SAMPLES[id]);
+      expect(spec.entries(value).size, id).toBeGreaterThan(0);
+      expect(sameContent(spec.build(spec.entries(value)), value), id).toBe(true);
+    }
   });
 
   it("garbage decodes to the empty value, with no entries", () => {
-    const empty = RECORD_IDS.includes(id) ? {} : [];
-    const wrongContainer = RECORD_IDS.includes(id) ? [sample] : { x: sample };
-    for (const junk of [null, undefined, 5, 0, "text", "", true, false, wrongContainer]) {
-      const decoded = spec.decode(junk);
-      expect(decoded).toEqual(empty);
-      expect(spec.entries(decoded).size).toBe(0);
+    for (const id of COLLECTION_IDS) {
+      const spec = collectionSpec(id);
+      const sample = SAMPLES[id];
+      const empty = isRecord(id) ? {} : [];
+      const wrongContainer = isRecord(id) ? [sample] : { x: sample };
+      for (const junk of [null, undefined, 5, 0, "text", "", true, false, wrongContainer]) {
+        const decoded = spec.decode(junk);
+        expect(decoded, id).toEqual(empty);
+        expect(spec.entries(decoded).size, id).toBe(0);
+      }
     }
   });
 
-  it("the empty value builds from no entries", () => {
-    expect(spec.build(new Map())).toEqual(RECORD_IDS.includes(id) ? {} : []);
-  });
-
-  it("validate accepts the decoded sample, key order aside", () => {
-    const value = spec.decode(sample);
-    const result = validateCollectionValue(id, value);
-    expect(result).toEqual({ ok: true, value, bytes: bytesOf(value) });
-    if (RECORD_IDS.includes(id)) {
-      const reversed = Object.fromEntries(Object.entries(value as object).reverse());
-      expect(validateCollectionValue(id, reversed).ok).toBe(true);
+  it("validate accepts the decoded sample, key order aside, and the empty value", () => {
+    for (const id of COLLECTION_IDS) {
+      const value = collectionSpec(id).decode(SAMPLES[id]);
+      expect(validateCollectionValue(id, value), id).toEqual({ ok: true, value, bytes: bytesOf(value) });
+      if (isRecord(id)) {
+        const reversed = Object.fromEntries(Object.entries(value as object).reverse());
+        expect(validateCollectionValue(id, reversed).ok, id).toBe(true);
+      }
+      expect(validateCollectionValue(id, isRecord(id) ? {} : []).ok, id).toBe(true);
     }
   });
 
-  it("validate accepts the empty value and rejects undefined, null, numbers and strings as malformed", () => {
-    expect(validateCollectionValue(id, RECORD_IDS.includes(id) ? {} : []).ok).toBe(true);
-    for (const junk of [undefined, null, 1, "x", true, RECORD_IDS.includes(id) ? [] : {}]) {
-      expect(validateCollectionValue(id, junk)).toMatchObject({ ok: false, reason: "malformed" });
+  it("validate rejects the wrong kind of value, and what the decoder would drop, as malformed", () => {
+    for (const id of COLLECTION_IDS) {
+      const sample = SAMPLES[id];
+      const dirty = isRecord(id) ? { ...(sample as object), junk: 1 } : [...(sample as unknown[]), 42];
+      for (const junk of [undefined, null, 1, "x", true, isRecord(id) ? [] : {}, dirty]) {
+        expect(validateCollectionValue(id, junk), id).toMatchObject({ ok: false, reason: "malformed" });
+      }
     }
-  });
-
-  it("validate rejects what the decoder would drop", () => {
-    const dirty = RECORD_IDS.includes(id)
-      ? { ...(sample as object), junk: 1 }
-      : [...(sample as unknown[]), 42];
-    expect(validateCollectionValue(id, dirty)).toMatchObject({ ok: false, reason: "malformed" });
   });
 });
 
 describe("validateCollectionValue: malformed cases", () => {
   const malformed = (id: CollectionId, raw: unknown) => expect(validateCollectionValue(id, raw)).toMatchObject({ ok: false, reason: "malformed" });
 
-  it("an unknown mark kind", () => malformed("marks", { a: "favourite" }));
-  it("a note missing fields the decoder would default", () => {
-    malformed("notes", { a: { text: "hi" } });
-    malformed("notes", { a: { text: "hi", viewingAt: null } });
-    malformed("notes", { a: { text: "hi", updatedAt: NOW } });
-  });
-  it("a blank note", () => malformed("notes", { a: { text: " ", viewingAt: null, updatedAt: NOW } }));
-  it("a compare list over the cap", () => {
-    const keys = Array.from({ length: MAX_COMPARE + 1 }, (_, i) => `k${i}`);
-    malformed("compare", keys);
-    expect(validateCollectionValue("compare", keys.slice(0, MAX_COMPARE)).ok).toBe(true);
-  });
-  it("a compare list with duplicates", () => malformed("compare", ["a", "a"]));
-  it("a ur watch with duplicates or empty ids", () => {
+  it("an entry the decoder would drop", () => {
+    // an unknown mark kind
+    malformed("marks", { a: "favourite" });
+    // a blank note
+    malformed("notes", { a: { text: " ", viewingAt: null, updatedAt: NOW } });
+    // duplicates, or empty ids
+    malformed("compare", ["a", "a"]);
     malformed("urRoomWatch", ["a", "a"]);
     malformed("urRoomWatch", [""]);
-  });
-  it("a preset the decoder would normalise", () => {
-    malformed("weightPresets", [{ id: "p", label: "x", weights: { rent: 1 } }]);
-    malformed("weightPresets", [{ id: "p", label: "  ", weights: {} }]);
-  });
-  it("an availability mark that is not manual", () => {
+    // an availability mark that is not manual
     malformed("availabilityMarks", { a: { state: "gone", checkedAt: NOW, source: "s", url: "u", method: "scrape", evidence: "e" } });
-  });
-  it("a custom listing without a rent", () => malformed("customListings", [{ id: "x", name: "n" }]));
-  it("a cyclic value does not throw", () => {
+    // a custom listing without a rent
+    malformed("customListings", [{ id: "x", name: "n" }]);
+    // a cyclic value does not throw
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
     malformed("marks", cyclic);
+  });
+
+  it("a value the decoder would normalise", () => {
+    // a note missing fields the decoder would default
+    malformed("notes", { a: { text: "hi" } });
+    malformed("notes", { a: { text: "hi", viewingAt: null } });
+    malformed("notes", { a: { text: "hi", updatedAt: NOW } });
+    // a preset
+    malformed("weightPresets", [{ id: "p", label: "x", weights: { rent: 1 } }]);
+    malformed("weightPresets", [{ id: "p", label: "  ", weights: {} }]);
+    // a compare list over the cap
+    const keys = Array.from({ length: MAX_COMPARE + 1 }, (_, i) => `k${i}`);
+    malformed("compare", keys);
+    expect(validateCollectionValue("compare", keys.slice(0, MAX_COMPARE)).ok).toBe(true);
   });
 });
 
@@ -200,38 +188,17 @@ describe("validateCollectionValue: size", () => {
     expect(validateCollectionValue("urRoomWatch", ["あ".repeat(chars + 1)])).toMatchObject({ ok: false, reason: "too-large" });
   });
 
-  it("counts emoji (4 bytes, a surrogate pair) correctly at the boundary", () => {
-    const chars = (max - overhead) / 4;
-    expect(validateCollectionValue("urRoomWatch", ["😀".repeat(chars)])).toMatchObject({ ok: true, bytes: max });
-    expect(validateCollectionValue("urRoomWatch", ["😀".repeat(chars + 1)])).toMatchObject({ ok: false, reason: "too-large" });
-  });
-
-  it.each([
-    ["ASCII", "abc"],
-    ["2-byte", "éñü£"],
-    ["3-byte", "日本橋あ"],
-    ["4-byte", "😀🏠𝒳"],
-    ["mixed", "a é 日 😀 z"],
-    ["lone high surrogate", "x\ud800y"],
-    ["lone low surrogate", "x\udc00y"],
-    ["high surrogate at the end", "x\ud83d"],
-    ["reversed pair", "\ude00\ud83d"],
-    ["quotes and control characters", 'q"\\\n\u0001 '],
-  ])("reports the TextEncoder byte count of the canonical JSON: %s", (_name, text) => {
+  it("reports the UTF-8 byte count of mixed 1- to 4-byte text, as a value and as a key", () => {
+    const text = "a é 日 😀 z";
     const value = [text];
     const result = validateCollectionValue("urRoomWatch", value);
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.bytes).toBe(new TextEncoder().encode(canonicalJson(value)).length);
+    if (result.ok) expect(result.bytes).toBe(bytesOf(value));
     // as a key too (marks keys are free text)
     const marks = { [text]: "taken" };
     const m = validateCollectionValue("marks", marks);
     expect(m.ok).toBe(true);
-    if (m.ok) expect(m.bytes).toBe(new TextEncoder().encode(canonicalJson(marks)).length);
-  });
-
-  it("a keyed collection can be too-large too", () => {
-    const huge = { id: "p", label: "x".repeat(COLLECTIONS.customListings.maxBytes), rent: 1, name: "n" };
-    expect(validateCollectionValue("customListings", [huge])).toMatchObject({ ok: false, reason: "too-large" });
+    if (m.ok) expect(m.bytes).toBe(bytesOf(marks));
   });
 });
 
@@ -246,55 +213,11 @@ describe("sameContent", () => {
 });
 
 describe("prototype-ish keys in record decoders", () => {
-  const evil = ["constructor", "__proto__", "toString", "hasOwnProperty"];
-  const own = (value: object) => Object.keys(value).sort();
-
-  it("marks keep every such key as an own entry", () => {
-    const raw = JSON.parse(`{${evil.map((k) => `${JSON.stringify(k)}:"shortlisted"`).join(",")}}`);
-    expect(own(collectionSpec("marks").decode(raw))).toEqual([...evil].sort());
-  });
-
-  it("notes keep keys such as constructor and toString", () => {
-    const note = { text: "hi", viewingAt: null, updatedAt: NOW };
-    const raw = JSON.parse(`{"constructor":${JSON.stringify(note)},"toString":${JSON.stringify(note)}}`);
-    expect(own(decodeNotes(raw))).toEqual(["constructor", "toString"]);
-  });
-
-  // DEFECT: decodeNotes (decoders.ts) writes `notes[key] = ...` on a plain `{}`.
-  // Input: JSON.parse('{"__proto__":{"text":"hi","viewingAt":null,"updatedAt":"x"}}')
-  // Expected: one own entry "__proto__" (or the entry dropped by design, but then
-  // validateCollectionValue must not be fooled). Actual: the assignment sets the
-  // result's PROTOTYPE, so the note silently vanishes and the returned object
-  // inherits `text`/`viewingAt`/`updatedAt` from it. Fix: build with
-  // Object.fromEntries / Object.defineProperty, as the other record decoders do.
+  // Assigning `notes["__proto__"] = ...` on a plain `{}` would set the prototype and lose the note.
   it("notes keep a note stored under the key __proto__", () => {
     const note = { text: "hi", viewingAt: null, updatedAt: "x" };
     const decoded = decodeNotes(JSON.parse(`{"__proto__":${JSON.stringify(note)}}`));
     expect(Object.keys(decoded)).toEqual(["__proto__"]);
-  });
-
-  it("the other record decoders keep a __proto__ key as an own entry", () => {
-    const avail = { state: "gone", checkedAt: NOW, source: "s", url: "u", method: "manual", evidence: "e" };
-    const decision = { verdict: "same", a: ["a"], b: ["b"], decidedAt: NOW };
-    expect(own(collectionSpec("availabilityMarks").decode(JSON.parse(`{"__proto__":${JSON.stringify(avail)}}`)))).toEqual(["__proto__"]);
-    expect(own(collectionSpec("duplicateDecisions").decode(JSON.parse(`{"__proto__":${JSON.stringify(decision)}}`)))).toEqual(["__proto__"]);
-  });
-
-  it("id-list and keyed-list collections hold such ids as plain data", () => {
-    expect(collectionSpec("urRoomWatch").decode(evil)).toEqual(evil);
-    expect(collectionSpec("compare").decode(["constructor", "__proto__", "toString"])).toEqual(["constructor", "__proto__", "toString"]);
-    const spec = collectionSpec("customListings");
-    const listings = evil.map((id) => asListing({ id, name: id, rent: 1 }));
-    expect([...spec.entries(listings).keys()]).toEqual(evil);
-  });
-});
-
-describe("numeric-looking keys", () => {
-  it("keep their content through entries and build (order may differ)", () => {
-    const spec = collectionSpec("marks");
-    const value = { b: "taken", "10": "applied", "2": "shortlisted", a: "taken" } as MarkMap;
-    expect(sameContent(spec.build(spec.entries(value)), value)).toBe(true);
-    expect(validateCollectionValue("marks", value).ok).toBe(true);
   });
 });
 

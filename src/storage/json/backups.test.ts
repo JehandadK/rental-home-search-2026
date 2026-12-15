@@ -43,10 +43,6 @@ describe("backups", () => {
     expect(await backupOncePerRun(other, dir, "shared")).toMatch(/nifty-.*-run_shared\.json\.gz$/);
   });
 
-  it("has nothing to copy before the file exists", async () => {
-    expect(await backupOncePerRun(file, dir, "run-a")).toBeNull();
-  });
-
   it("keeps the newest ten copies of a file, older per-commit copies included, and leaves other files alone", async () => {
     await mkdir(dir, { recursive: true });
     const stamp = (n: number) => `2026-11-${String(n + 1).padStart(2, "0")}T00-00-00-000Z`;

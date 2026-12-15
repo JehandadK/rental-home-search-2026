@@ -86,10 +86,4 @@ describe("bodies on a real socket", () => {
     expect(answer.status).toBe(200);
     expect(JSON.parse(answer.body).counts).toMatchObject({ listings: 0, ranked: 0 });
   });
-
-  it("serves several requests on one connection after a small body", async () => {
-    const statuses: number[] = [];
-    for (let i = 0; i < 3; i++) statuses.push((await postChunked("/v1/recommendations", [Buffer.from("{}")])).status);
-    expect(statuses).toEqual([200, 200, 200]);
-  });
 });

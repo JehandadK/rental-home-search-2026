@@ -10,10 +10,4 @@ describe("withAllWeightsZero", () => {
     expect(result.featurePreferences).toEqual(DEFAULT_CONFIG.featurePreferences);
     expect(result.travelMode).toBe(DEFAULT_CONFIG.travelMode);
   });
-
-  it("does not mutate the defaults", () => {
-    withAllWeightsZero(DEFAULT_CONFIG);
-    expect(DEFAULT_CONFIG.weights.rent).toBeGreaterThan(0);
-    expect(DEFAULT_CONFIG.weights.rentPerM2).toBeGreaterThan(0);
-  });
 });

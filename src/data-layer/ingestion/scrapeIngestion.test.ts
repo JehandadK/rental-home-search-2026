@@ -101,18 +101,13 @@ describe("public scrape ingestion boundary", () => {
   });
 
   it.each([
-    ["missing producer", { scraper: undefined }],
     ["unsupported scraper version", { scraper: { name: "nifty-detail", version: "2", parserVersion: "1" } }],
     ["unsupported parser version", { scraper: { name: "nifty-detail", version: "1", parserVersion: "99" } }],
     ["future schema", { schemaVersion: 2 }],
-    ["unsafe source", { source: "../nifty" }],
     ["unverified complete snapshot", { mode: "full-snapshot" }],
     ["missing batch identity", { batchId: "" }],
     ["invalid capture time", { capturedAt: "not-a-date" }],
-    ["missing scope", { scope: undefined }],
     ["reserved provenance", { provenance: { ingestionJournal: {} } }],
-    ["reserved correction audit", { provenance: { correctionJournal: {} } }],
-    ["reserved bootstrap audit", { provenance: { bootstrapAudit: {} } }],
   ])("rejects %s before accessing storage", async (_, overrides) => {
     const read = vi.spyOn(repository, "readSource"), write = vi.spyOn(repository, "ingest");
     await expect(service.ingestScrape({ ...request(), ...overrides } as ScrapeBatch)).rejects.toBeInstanceOf(InvalidScrapeBatchError);

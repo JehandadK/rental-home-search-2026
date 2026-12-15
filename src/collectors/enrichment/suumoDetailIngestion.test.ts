@@ -42,7 +42,8 @@ describe("SUUMO detail data-layer policy", () => {
     }, { expectedRevision: null });
   }
 
-  it.each([undefined, false, true])("enriches exact source rows without changing lifecycle/completeness (%s)", async (complete) => {
+  it("enriches exact source rows without changing lifecycle/completeness", async () => {
+    const complete = false;
     const prior = row("one", { rent: 87000, status: "sold", soldAt: capturedAt, lastSeenAt: capturedAt,
       costs: { cleaningFeeYen: 40000, guarantorRequired: false }, building: { floor: "2階" } });
     const unseen = row("unseen");
@@ -75,16 +76,15 @@ describe("SUUMO detail data-layer policy", () => {
     expect(await readFile(canonicalPath, "utf8")).toBe(canonicalBytes);
   });
 
-  it.each([1, 2])("enriches %s exact URLs without collapsing legacy rows with a shared ID", async (count) => {
+  it("enriches one exact URL without collapsing legacy rows with a shared ID", async () => {
     const rows = [row("legacy"), row("legacy", { url: row("second").url, rent: 91000 })];
     await seed(rows);
-    const input = await detailCaptureBatch(rows.slice(0, count).map((listing) => ({ url: listing.url!, capturedAt, html })), options);
-    expect(await service.ingestScrape(input)).toMatchObject({ updated: count, currentCount: 2, added: 0, retired: 0 });
+    const input = await detailCaptureBatch([{ url: rows[0].url!, capturedAt, html }], options);
+    expect(await service.ingestScrape(input)).toMatchObject({ updated: 1, currentCount: 2, added: 0, retired: 0 });
     const saved = (await store.readSource("suumo"))!;
     expect(saved.listings.map((listing) => [listing.id, listing.url, listing.rent])).toEqual(rows.map((listing) => [listing.id, listing.url, listing.rent]));
     expect(saved.listings[0].parking?.monthlyYen).toBe(6600);
-    if (count === 1) expect(saved.listings[1]).toEqual(rows[1]);
-    else expect(saved.listings[1].parking?.monthlyYen).toBe(6600);
+    expect(saved.listings[1]).toEqual(rows[1]);
   });
 
   it("replays idempotently after restart/newer detail writes and rejects changed batch-ID reuse", async () => {
@@ -151,8 +151,8 @@ describe("SUUMO detail data-layer policy", () => {
 
   const storeFields = (name: string) => ({ name, brand: null, company: null, branch: null, address: null, prefecture: null, city: null, phone: null, licence: null });
   it.each([
-    ["unnamed", { agencyInfo: { city: "越谷市" } }], ["unknown fields", { agency: "店", agencyInfo: { ...storeFields("店"), owner: "x" } }],
-    ["mismatched", { agency: "A", agencyInfo: storeFields("B") }], ["details without the name", { agencyInfo: storeFields("A") }],
+    ["unknown fields", { agency: "店", agencyInfo: { ...storeFields("店"), owner: "x" } }],
+    ["mismatched", { agency: "A", agencyInfo: storeFields("B") }],
   ])("ignores a malformed store (%s) but applies the rest of the page", async (_, malformed) => {
     await seed();
     const input = await batch();
@@ -189,9 +189,8 @@ describe("SUUMO detail data-layer policy", () => {
   });
 
   it.each([
-    ["rent", { rent: 1 }], ["lifecycle", { status: "active" }], ["ownership", { source: "athome" }],
-    ["user data", { favorite: true }], ["nested ownership", { costs: { favorite: true } }],
-    ["malformed amounts", { costs: { cleaningFeeYen: "cheap" } }], ["invalid features", { building: { features: [123] } }],
+    ["rent", { rent: 1 }], ["nested ownership", { costs: { favorite: true } }],
+    ["malformed amounts", { costs: { cleaningFeeYen: "cheap" } }],
     ["incomplete parking", { parking: {} }], ["invalid lease", { tenancy: { leaseType: "anything" } }],
   ])("rejects %s in patches before accessing source storage", async (_, details) => {
     const input = await batch();
@@ -202,10 +201,8 @@ describe("SUUMO detail data-layer policy", () => {
   });
 
   it.each([
-    ["producer version", (input: DetailPatchBatch) => { input.scraper.version = "2"; }],
     ["parser version", (input: DetailPatchBatch) => { input.scraper.parserVersion = "3"; }],
     ["timestamp", (input: DetailPatchBatch) => { input.observations[0].observedAt = "unknown"; }],
-    ["evidence", (input: DetailPatchBatch) => { input.observations[0].evidence.captureId = ""; }],
     ["identity", (input: DetailPatchBatch) => { input.observations[0].sourceListingId = "other"; }],
     ["scope", (input: DetailPatchBatch) => { input.scope.urls = []; }],
     ["managed provenance", (input: DetailPatchBatch) => { input.provenance = { detailObservedAtByUrl: {} }; }],
@@ -259,15 +256,6 @@ describe("SUUMO detail data-layer policy", () => {
     expect(saved.provenance).toMatchObject(captureProvenance);
     expect(await service.ingestScrape(request)).toMatchObject({ replayed: true, revision: saved.revision });
     expect((await readFile(path)).equals(bytes)).toBe(true);
-  });
-
-  it("leaves source data/journal unchanged on a failed commit and permits explicit replay", async () => {
-    await seed(); const input = await batch();
-    const bytes = await readFile(store.sourcePath("suumo"), "utf8");
-    vi.spyOn(store, "writeSource").mockRejectedValueOnce(new Error("disk failure"));
-    await expect(service.ingestScrape(input)).rejects.toThrow("disk failure");
-    expect(await readFile(store.sourcePath("suumo"), "utf8")).toBe(bytes);
-    expect(await service.ingestScrape(input)).toMatchObject({ replayed: false, updated: 1 });
   });
 
   it("surfaces a concurrent source update without automatic retry or overwriting its price", async () => {

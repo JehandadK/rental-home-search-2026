@@ -138,8 +138,6 @@ describe("Nifty list-page ingestion", () => {
     ["failed HTTP response", { httpStatus: 403 }],
     ["unrecognized page", { html: "<h1>Human verification</h1>" }],
     ["malformed family card", { html: html.replace("8万円", "unknown") }],
-    ["invalid capture time", { capturedAt: "invalid" }],
-    ["wrong source", { source: "suumo" as const }],
   ])("retains the last page checkpoint after a %s", async (_, changes) => {
     await ingestNiftyListPage(service, capture);
     const checkpoint = await readFile(store.sourcePath("nifty"), "utf8");

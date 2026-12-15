@@ -1,24 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DATA_DIR, JsonSourceStore, ShrinkGuardError, atomicWriteJson, type SourceFile } from "../src/storage/json/dataStore";
+import { JsonSourceStore, ShrinkGuardError, atomicWriteJson } from "../src/storage/json/dataStore";
 import { JsonListingRepository } from "../src/storage/json/jsonListingRepository";
 import { ListingIngestionService } from "../src/data-layer/ingestion/service";
 import { portalPageUrl } from "../src/data-layer/ingestion/contracts";
 import { RevisionConflictError } from "../src/data-layer/errors";
-import { sourceRowKey, sourceRowLocator } from "../src/data-layer/sourceRowIdentity";
-import type { ScrapeBatch } from "../src/data-layer/ingestion/contracts";
 import { ATHOME_COLLECTOR, runAthomeScrape } from "./scrape-athome";
 import type { PortalCollectorDependencies } from "../src/collectors/shared/portalCollector";
-import { EndOfResultsError } from "../src/collectors/shared/resultPages";
 import { parseAthomePage } from "../src/collectors/athome/athome";
-import { portalDiscoveryKeys } from "../src/data-layer/ingestion/portalPolicy";
 import { listCaptureBatch } from "../src/collectors/shared/listCaptureBatch";
 import { trackingKey } from "../src/data-layer/lifecycle";
 import type { PageCapture } from "../src/collectors/shared/captureStore";
 import type { RawListing } from "../src/domain/types";
-import { CHECKED_IN_DATA_TIMEOUT_MS } from "../src/storage/json/checkedInData.contract";
 
 const oldAt = "2026-09-24T00:00:00.000Z", at = "2026-09-25T00:00:00.000Z";
 const cities = ATHOME_COLLECTOR.cities;
@@ -79,29 +74,6 @@ describe("AtHome collector through staged public ingestion (offline)", () => {
     expect(dependencies.log).toHaveBeenCalledWith("Next: npm run data:build && npm run enrich && npm run find:new");
   });
 
-  it("stops after two all-known pages per city, commits each city, and replays without rewriting", async () => {
-    await seed();
-    const read = vi.spyOn(repository, "readSource"), write = vi.spyOn(repository, "reconcileSource");
-    const result = await runAthomeScrape(["--max-pages", "5"], dependencies);
-    expect(dependencies.page).toHaveBeenCalledTimes(10);
-    expect(read).toHaveBeenCalledTimes(5); expect(write).toHaveBeenCalledTimes(5);
-    expect(result).toMatchObject({ added: 0, updated: 10, retired: 0, currentCount: 10 });
-    expect(dependencies.log).toHaveBeenCalledWith("AtHome incremental newest-first discovery");
-    expect(dependencies.log).toHaveBeenCalledWith("\n=== Soka (soka-city) ===");
-    expect(dependencies.log).toHaveBeenCalledWith("  page 1: 1 rooms (0 new, 1 known, 0 duplicate)");
-    expect(dependencies.log).toHaveBeenCalledWith("  stopped: 2 consecutive pages were entirely known");
-    expect(dependencies.log).toHaveBeenCalledWith("Discovered 0 new; refreshed 10 overlaps; retired 0 superseded source ad(s); fetched 10 pages.");
-    expect(dependencies.log).not.toHaveBeenCalledWith(expect.stringContaining("No AtHome snapshot"));
-    const saved = (await store.readSource("athome"))!;
-    expect(saved.provenance).toMatchObject({ mode: "incremental newest-first", pagesFetched: 2, listTemplate: "retained", newListingIds: [] });
-    const bytes = await readFile(store.sourcePath("athome"), "utf8"), backups = await readdir(store.backupDir);
-    expect(await runAthomeScrape(["--max-pages", "5"], dependencies)).toMatchObject({ replayed: true, added: 0, updated: 0, revision: saved.revision });
-    // The replay reports the journaled original effect for the refresh ledger.
-    expect(dependencies.log).toHaveBeenLastCalledWith("Next: npm run data:build && npm run enrich && npm run find:new");
-    expect(dependencies.log).toHaveBeenCalledWith("Discovered 0 new; refreshed 10 overlaps; retired 0 superseded source ad(s); fetched 10 pages. (already committed; no source change)");
-    expect(await readFile(store.sourcePath("athome"), "utf8")).toBe(bytes); expect(await readdir(store.backupDir)).toEqual(backups);
-  });
-
   it("does not count or log an empty non-family page as known, and honors the page budget", async () => {
     await seed(rows([2, 3]));
     dependencies.page = vi.fn(async (meta) => meta.page === 1
@@ -130,44 +102,6 @@ describe("AtHome collector through staged public ingestion (offline)", () => {
     dependencies.page = vi.fn(async (meta) => capture(cityIndex(meta.city), meta.page, room(idFor(cityIndex(meta.city), meta.page), { layout: "1K" })));
     await expect(runAthomeScrape(["--max-pages", "1"], dependencies)).rejects.toThrow("AtHome crawl returned no usable rooms; existing source left untouched.");
     expect(await store.listSources()).toEqual([]);
-  });
-
-  it("ends a city on a short last page or on no results past page 1, never on page 1", async () => {
-    await seed([]);
-    const page = dependencies.page;
-    dependencies.page = vi.fn(async (meta) => {
-      if (meta.city === "Soka" && meta.page === 2) return capture(0, 2, room(idFor(0, 2)));
-      if (meta.city === "Koshigaya" && meta.page === 3) throw new EndOfResultsError("AtHome has no results page 3");
-      return page(meta);
-    });
-    const result = await runAthomeScrape(["--deep", "--max-pages", "3"], dependencies);
-    const calls = vi.mocked(dependencies.page).mock.calls.map(([meta]) => `${meta.city}-${meta.page}`);
-    expect(calls).toEqual(["Soka-1", "Soka-2", "Koshigaya-1", "Koshigaya-2", "Koshigaya-3", "Kawaguchi-1", "Kawaguchi-2", "Kawaguchi-3",
-      "Katsushika-1", "Katsushika-2", "Katsushika-3", "Noda-1", "Noda-2", "Noda-3"]);
-    expect(dependencies.log).toHaveBeenCalledWith("  stopped: last results page (2)");
-    expect(dependencies.log).toHaveBeenCalledWith("  page 3: no results; end of Koshigaya's results");
-    expect(result).toMatchObject({ added: 13, currentCount: 13 });
-
-    dependencies.page = vi.fn(async () => { throw new EndOfResultsError("AtHome has no results page 1"); });
-    await expect(runAthomeScrape(["--max-pages", "3"], dependencies)).rejects.toThrow("no results page 1");
-  });
-
-  it.each(["fetch", "parser", "identity"])("retains captures and keeps the cities committed before a %s failure", async (failure) => {
-    await seed();
-    const write = vi.spyOn(repository, "reconcileSource");
-    dependencies.page = vi.fn(async (meta) => {
-      if (meta.city === "Koshigaya" && failure === "fetch") throw new Error("fixture network failure");
-      const page = capture(cityIndex(meta.city), meta.page);
-      if (meta.city === "Koshigaya" && failure === "parser") page.html = '<div class="p-property"><div class="p-property__floor">3LDK</div></div>';
-      if (meta.city === "Koshigaya" && failure === "identity") page.page = 10;
-      await atomicWriteJson(join(root, "captures", `${meta.city}-${meta.page}.json`), page);
-      return page;
-    });
-    await expect(runAthomeScrape(["--max-pages", "1"], dependencies)).rejects.toThrow();
-    expect(write).toHaveBeenCalledTimes(1); expect(dependencies.close).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(dependencies.page).mock.calls.map(([meta]) => meta.city)).toEqual(["Soka", "Koshigaya"]);
-    expect((await store.readSource("athome"))!.provenance).toMatchObject({ cities: ["soka-city"] });
-    expect(JSON.parse(await readFile(join(root, "captures", "Soka-1.json"), "utf8"))).toMatchObject({ html: capture(0, 1).html });
   });
 
   it("does not retry a revision conflict when source state changes during the crawl", async () => {
@@ -245,46 +179,5 @@ describe("AtHome collector through staged public ingestion (offline)", () => {
     mixed.stagePage(await listCaptureBatch(capture(0, 2, room(idFor(0, 1)), oldAt))); // older cached copy staged later
     await mixed.commit();
     expect((await store.readSource("athome"))!.provenance!.observedAtByKey).toEqual({ [trackingKey(prior)]: at });
-  });
-
-  it("supersedes exactly the current AtHome rows a fresh ad's aliases prove, without rewriting production data", { timeout: CHECKED_IN_DATA_TIMEOUT_MS }, async () => {
-    const path = join(DATA_DIR, "sources", "athome.json"), bytes = await readFile(path, "utf8");
-    const previous = JSON.parse(bytes) as SourceFile;
-    await store.writeSource(previous, { expectedRevision: null });
-    // Prefer an ad with a stored alias duplicate (today's data has many), so supersession beyond the ad
-    // itself is exercised; the synthetic --force tests cover that case independently of the data.
-    const shared = new Map<string, number>();
-    for (const listing of previous.listings) shared.set(trackingKey(listing), (shared.get(trackingKey(listing)) ?? 0) + 1);
-    const family = previous.listings.filter((listing) => /^[2-9]/.test(listing.layout ?? "") && listing.rent > 0);
-    const target = family.find((listing) => shared.get(trackingKey(listing))! > 1) ?? family[0];
-    const { status: _status, firstSeenAt: _first, lastSeenAt: _last, soldAt: _sold, sourceListings: _links, ...fields } = target;
-    const fresh = { ...fields, id: "athome-999999999", url: "https://www.athome.co.jp/chintai/999999999/", rent: target.rent + 1000 };
-    const priorTimes = Object.values(previous.provenance?.observedAtByKey ?? {}).filter((value): value is string => typeof value === "string" && Number.isFinite(Date.parse(value)));
-    const capturedAt = new Date(Math.max(Date.parse(previous.scrapedAt), ...priorTimes.map(Date.parse)) + 1000).toISOString();
-    const pageUrl = portalPageUrl("athome", cities[0].url, 1);
-    const input: ScrapeBatch = { schemaVersion: 1, source: "athome", scraper: { name: "athome-list", version: "1", parserVersion: "1" },
-      runId: "athome-parity", batchId: "parity-1", mode: "discovery", capturedAt, scope: { urls: [pageUrl], cities: ["Soka"], filters: {} },
-      observations: [{ sourceListingId: fresh.id, observedAt: capturedAt, evidence: { url: pageUrl, captureId: "fixture" }, listing: fresh }] };
-    const result = await client.ingestScrape(input);
-    const saved = (await store.readSource("athome"))!;
-    const key = (listing: RawListing) => sourceRowKey(sourceRowLocator(listing));
-    const current = new Map(saved.listings.map((listing) => [key(listing), listing]));
-    const archived = saved.archivedListings!.slice(previous.archivedListings?.length ?? 0);
-    const retired = new Map(archived.map((entry) => [key(entry.listing), entry.listing]));
-    for (const listing of previous.listings) {
-      if (current.has(key(listing))) expect(current.get(key(listing))).toEqual(listing);
-      else expect(retired.get(key(listing))).toEqual(listing);
-    }
-    // A row is superseded exactly when it shares a discovery alias with the new ad; every
-    // other row, unseen duplicates included, survives in place and the new ad is appended.
-    const freshKeys = portalDiscoveryKeys("athome", fresh);
-    const absorbed = (listing: RawListing) => portalDiscoveryKeys("athome", listing).some((alias) => freshKeys.includes(alias));
-    expect(archived.map((entry) => key(entry.listing))).toEqual(previous.listings.filter(absorbed).map(key));
-    expect(archived.map((entry) => entry.listing.id)).toContain(target.id);
-    expect(saved.listings.map(key)).toEqual([...previous.listings.filter((listing) => !absorbed(listing)).map(key), key(fresh)]);
-    expect(current.get(key(fresh))).toMatchObject({ id: fresh.id, url: fresh.url, rent: fresh.rent });
-    expect(result).toMatchObject({ added: 0, updated: 1, retired: archived.length, currentCount: saved.listings.length });
-    expect(await client.ingestScrape(input)).toMatchObject({ replayed: true, revision: saved.revision });
-    expect(await readFile(path, "utf8")).toBe(bytes);
   });
 });

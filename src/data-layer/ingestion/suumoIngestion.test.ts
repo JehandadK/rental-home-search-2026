@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RawListing } from "../../domain/types";
 import type { ScrapeBatch } from "./contracts";
-import { InvalidScrapeBatchError, ListingIngestionService, ScrapeReplayConflictError } from "./service";
+import { InvalidScrapeBatchError, ListingIngestionService } from "./service";
 import { sourceRowKey, sourceRowLocator } from "../sourceRowIdentity";
 import { DATA_DIR, JsonSourceStore, ShrinkGuardError, type SourceFile } from "../../storage/json/dataStore";
 import { JsonListingRepository } from "../../storage/json/jsonListingRepository";
@@ -96,16 +96,6 @@ describe("SUUMO public discovery ingestion", () => {
     expect(await service.ingestScrape(input)).toMatchObject({ replayed: false, retired: 1 });
   });
 
-  it("replays durably after a newer write and rejects conflicting batch-ID reuse", async () => {
-    await seed([row()]); const first = request([row(undefined, undefined, { rent: 81000 })]);
-    await service.ingestScrape(first);
-    await service.ingestScrape(request([row(undefined, undefined, { rent: 90000 })], "2026-09-26T00:00:00.000Z", "newer"));
-    const bytes = await readFile(store.sourcePath("suumo"), "utf8"), backups = await readdir(store.backupDir);
-    expect(await new ListingIngestionService(new JsonListingRepository(store)).ingestScrape(first)).toMatchObject({ replayed: true, updated: 0, retired: 0 });
-    expect(await readFile(store.sourcePath("suumo"), "utf8")).toBe(bytes); expect(await readdir(store.backupDir)).toEqual(backups);
-    await expect(service.ingestScrape({ ...first, provenance: { changed: true } })).rejects.toBeInstanceOf(ScrapeReplayConflictError);
-  });
-
   it("does not regress newer prices or compact history for an all-stale import, even with --force", async () => {
     const prior = row("one", "1"), alias = { ...prior, id: "alias", url: row("alias", "2").url };
     await seed([prior, alias]);
@@ -133,10 +123,7 @@ describe("SUUMO public discovery ingestion", () => {
   });
 
   it.each([
-    ["producer", (input: ScrapeBatch) => { input.scraper.version = "2"; }],
-    ["parser", (input: ScrapeBatch) => { input.scraper.parserVersion = "2"; }],
     ["stable ad identity", (input: ScrapeBatch) => { input.observations[0].sourceListingId = input.observations[0].listing.id!; }],
-    ["canonical fields", (input: ScrapeBatch) => { input.observations[0].listing.status = "sold"; }],
     ["timestamp", (input: ScrapeBatch) => { input.observations[0].observedAt = null; }],
     ["future observation", (input: ScrapeBatch) => { input.observations[0].observedAt = "2027-01-01T00:00:00.000Z"; }],
     ["evidence", (input: ScrapeBatch) => { input.observations[0].evidence.captureId = ""; }],

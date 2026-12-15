@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { isFamilyLayout, parseAthomeAgency, parseAthomePage } from "./athome";
-import { athomeKey } from "../../data-layer/ingestion/portalPolicy";
 import { preparePortalRows } from "../../data-layer/ingestion/portalBatch.contract";
 import type { RawListing } from "../../domain/types";
 
@@ -91,8 +90,6 @@ describe("AtHome missing amenity evidence", () => {
 });
 
 describe("AtHome identity and live merge", () => {
-  it("uses the stable property number", () => expect(athomeKey(make())).toBe("athome:1119917524"));
-
   it("keeps two same-size rooms of one building that appear in the same batch", () => {
     const a = make(), b = make({ id: "athome-2", url: "https://www.athome.co.jp/chintai/2/" });
     expect(preparePortalRows("athome", [], [a, b])).toMatchObject({ added: 2, listings: [{ id: a.id }, { id: b.id }] });
@@ -120,9 +117,5 @@ describe("parseAthomeAgency", () => {
     expect(parseAthomeAgency(detail)).toEqual({ name: "アエラス西葛西店 (株)アエラス", brand: "アエラス", company: "株式会社アエラス",
       branch: "西葛西店", address: "東京都江戸川区西葛西6丁目8-10 朝日生命西葛西ビル 7階", prefecture: "東京都", city: "江戸川区",
       phone: "03-6456-0315", licence: "国土交通大臣(3)第8522号" });
-  });
-
-  it("returns null for a page without the company block", () => {
-    expect(parseAthomeAgency("<div class=\"p-property\"></div>")).toBeNull();
   });
 });

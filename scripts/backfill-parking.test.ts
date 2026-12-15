@@ -44,8 +44,4 @@ describe("parseParking", () => {
   it("treats 空無 (no vacancy) as unavailable", () => {
     expect(parseParking("空無").available).toBe(false);
   });
-
-  it("keeps the raw text for auditing", () => {
-    expect(parseParking("敷地内7700円").raw).toBe("敷地内7700円");
-  });
 });

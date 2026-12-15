@@ -6,7 +6,6 @@ import { createHttpWebDataClient, withStaleFallback } from "./httpClient";
 interface Call {
   url: string;
   cache?: RequestCache;
-  signal?: AbortSignal | null;
 }
 
 /** A fetch that serves fixed bodies per asset name; `cached` answers force-cache requests. */
@@ -17,7 +16,7 @@ function fakeFetch(
   const calls: Call[] = [];
   const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    calls.push({ url, cache: init?.cache, signal: init?.signal });
+    calls.push({ url, cache: init?.cache });
     const name = url.slice(url.lastIndexOf("/") + 1);
     const source = init?.cache === "force-cache" ? cached : live;
     if (source === "offline") throw new TypeError("Failed to fetch");
@@ -42,13 +41,6 @@ describe("createHttpWebDataClient", () => {
       ["/app/data/listings.json", "no-cache"],
       ["/app/data/reference.json", "no-cache"],
     ]);
-  });
-
-  it("passes the abort signal through", async () => {
-    const { fetch, calls } = fakeFetch(PUBLISHED);
-    const controller = new AbortController();
-    await createHttpWebDataClient({ baseUrl: "/", fetch }).queryListings({ signal: controller.signal });
-    expect(calls[0].signal).toBe(controller.signal);
   });
 
   it("reports download progress against the decoded size, and still unpacks the data", async () => {

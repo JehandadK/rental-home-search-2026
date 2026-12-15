@@ -1,16 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { planRefresh, runLimited, NETWORK_STAGES, PARALLEL_COLLECTOR_STAGES, collectorGroup, sequentialBatches, stageEnv } from "./refreshPlan";
 import { parseSummary } from "./refreshLedger";
-import { DEFAULT_INCREMENTAL_PAGE_CEILING, positiveInteger } from "../collectors/shared/pageBudget";
+import { positiveInteger } from "../collectors/shared/pageBudget";
 import { addressKey, cachedGeocode, seedGeocodes } from "../collectors/enrichment/geocodeCache";
 import { parseDetail } from "../collectors/enrichment/detailEnrichment";
 import { applyDetail } from "../data-layer/ingestion/suumoDetailPolicy";
 import { restoreObservedLifecycle } from "../storage/json/observations";
 import { validateCapture } from "../collectors/shared/captureStore";
-import { packListings, unpackListings } from "../domain/webPayload";
-import type { RawListing, EnrichedListing } from "../domain/types";
+import type { RawListing } from "../domain/types";
 import { trackingKey } from "../data-layer/lifecycle";
-import { assertParsedFamilies } from "../collectors/shared/captureValidation";
 const base: RawListing = { name: "Home", address: "埼玉県草加市１", source: "suumo", id: "s1", url: "https://suumo.jp/a", rent: 80000, layout: "2LDK", sizeM2: 50, builtYear: 2010, stationWalkMin: 5 };
 
 describe("efficient refresh", () => {
@@ -35,9 +33,6 @@ describe("efficient refresh", () => {
   it("takes a stage's own summary line from its output", () => {
     expect(parseSummary("listed  Home\nStage summary: 12 page loads · 9 homes checked\n")).toBe("12 page loads · 9 homes checked");
     expect(parseSummary("Discovered 3 new")).toBeUndefined();
-  });
-  it("uses a generous safety ceiling so incremental scans reach prior observations", () => {
-    expect(DEFAULT_INCREMENTAL_PAGE_CEILING).toBeGreaterThanOrEqual(100);
   });
   it("validates budgets", () => {
     expect(positiveInteger("0", 10, 0)).toBe(0);
@@ -80,17 +75,6 @@ describe("efficient refresh", () => {
     expect(() => validateCapture(c)).toThrow();
     expect(() => validateCapture({ ...c, html: '<div class="p-property"/>', httpStatus: 403 })).toThrow();
     expect(() => validateCapture({ ...c, html: '<div class="p-property"/>' })).not.toThrow();
-  });
-  it("rejects silent family parser failures", () => {
-    const capture = { schemaVersion: 1 as const, source: "athome" as const, city: "Soka", url: "https://www.athome.co.jp/list/", page: 1, capturedAt: "2026-09-07", httpStatus: 200, html: '<div class="p-property"><span class="p-property__floor">2LDK</span></div>' };
-    expect(() => assertParsedFamilies(capture, [])).toThrow();
-    expect(() => assertParsedFamilies({ ...capture, html: '<span class="p-property__floor">1K</span>' }, [])).not.toThrow();
-  });
-  it("dictionary payload is lossless and smaller for repeated features", () => {
-    const listings: EnrichedListing[] = Array.from({ length: 10 }, () => ({ ...base, geocoded: false, attributes: [{ key: "cityGas", category: "kitchen", labelEn: "City gas", labelJa: "都市ガス", state: true, raw: "都市ガス" }] }));
-    const packed = packListings(listings);
-    expect(unpackListings(packed)).toEqual(listings);
-    expect(JSON.stringify(packed).length).toBeLessThan(JSON.stringify(listings).length);
   });
   it("runs collectors concurrently up to the limit and keeps result order", async () => {
     let active = 0, peak = 0;

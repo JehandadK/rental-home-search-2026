@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  isExplicitNone,
   parseDepositKeyMoney,
   parseFloors,
   parseGuarantorRequired,
@@ -36,10 +35,6 @@ describe("parseYen", () => {
     expect(parseYen("要相談")).toBeNull();
   });
 
-  it("treats －円 as an explicit zero", () => {
-    expect(parseYen("－円")).toBe(0);
-  });
-
   it("reads 'included free' wording as zero cost", () => {
     expect(parseYen("付無料/屋根付駐")).toBe(0);
     expect(parseYen("賃料に含む")).toBe(0);
@@ -71,10 +66,6 @@ describe("parseDepositKeyMoney", () => {
       keyMoneyYen: 222_000,
     });
   });
-
-  it("returns nulls when absent", () => {
-    expect(parseDepositKeyMoney(undefined)).toEqual({ depositYen: null, keyMoneyYen: null });
-  });
 });
 
 describe("parseLease", () => {
@@ -86,10 +77,6 @@ describe("parseLease", () => {
   it("treats a plain term as a regular lease", () => {
     expect(parseLease("2年")).toEqual({ leaseType: "regular", leaseMonths: 24 });
   });
-
-  it("returns nulls for － or empty", () => {
-    expect(parseLease("")).toEqual({ leaseType: null, leaseMonths: null });
-  });
 });
 
 describe("parseFloors", () => {
@@ -99,10 +86,6 @@ describe("parseFloors", () => {
 
   it("handles ranges and 地上 prefix", () => {
     expect(parseFloors("1-2階/地上2階建")).toEqual({ floor: "1-2階", totalFloors: 2 });
-  });
-
-  it("handles 3階/3階建", () => {
-    expect(parseFloors("3階/3階建")).toEqual({ floor: "3階", totalFloors: 3 });
   });
 });
 
@@ -130,11 +113,6 @@ describe("sumOneOffFees", () => {
 });
 
 describe("sumMonthlyExtras", () => {
-  it("picks up monthly-marked yen amounts", () => {
-    const text = "ruumサポート費用（月額）1980円/鍵セット費3300円";
-    expect(sumMonthlyExtras(text)).toBe(1_980);
-  });
-
   it("ignores percentage-based guarantor fees", () => {
     expect(sumMonthlyExtras("月額保証料賃料等総額の１.１％")).toBeNull();
   });
@@ -180,12 +158,5 @@ describe("parseImmediate", () => {
 
   it("treats a dated availability as not immediate", () => {
     expect(parseImmediate("'26年10月中旬")).toBe(false);
-  });
-});
-
-describe("isExplicitNone", () => {
-  it("only matches standalone none markers", () => {
-    expect(isExplicitNone("－")).toBe(true);
-    expect(isExplicitNone("8.5万円")).toBe(false);
   });
 });

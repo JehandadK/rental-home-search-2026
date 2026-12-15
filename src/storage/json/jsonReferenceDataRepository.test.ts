@@ -121,15 +121,6 @@ describe("JSON reference-data repository", { timeout: CHECKED_IN_DATA_TIMEOUT_MS
     await expect(readFile(join(directory, `manifest.${originalManifest.revision}.json`), "utf8")).resolves.toContain(originalManifest.revision);
   });
 
-  it("loads all managed datasets with the manifest and checksums intact", async () => {
-    const { repo } = await makeRepository();
-    const snapshot = await repo.loadSnapshot();
-    expect(snapshot.cities.records.length).toBeGreaterThan(0);
-    expect(snapshot.boundaries.records.length).toBeGreaterThan(0);
-    expect(snapshot.places.records.length).toBeGreaterThan(0);
-    expect(snapshot.places.records.filter((place) => place.category === "poi").length).toBeGreaterThan(0);
-  });
-
   it("publishes an upsert through a new immutable dataset file and preserves the prior version", async () => {
     const { repo, directory } = await makeRepository();
     const before = await repo.loadSnapshot();

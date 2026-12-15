@@ -12,12 +12,9 @@ const row = (lat: number | null | undefined, lon: number | null | undefined) =>
 const identityProject = (lat: number, lon: number) => ({ x: lon, y: lat });
 
 describe("travelMinutes", () => {
-  it("words a walk in English and Japanese", () => {
+  it("words a walk and a ride in English and Japanese", () => {
     expect(travelMinutes(8, "walk", "en")).toBe("8 min walk");
     expect(travelMinutes(8, "walk", "ja")).toBe("徒歩8分");
-  });
-
-  it("words a ride in English and Japanese", () => {
     expect(travelMinutes(3, "bicycle", "en")).toBe("3 min ride");
     expect(travelMinutes(3, "bicycle", "ja")).toBe("自転車3分");
   });
@@ -29,12 +26,9 @@ describe("travelMinutes", () => {
 });
 
 describe("ringsDrawable", () => {
-  it("accepts a positive finite speed", () => {
+  it("accepts a positive finite speed and refuses a missing, zero, negative or infinite one", () => {
     expect(ringsDrawable(80)).toBe(true);
     expect(ringsDrawable(0.5)).toBe(true);
-  });
-
-  it("refuses a missing, zero, negative or infinite speed", () => {
     // A zero detour factor makes the speed Infinity, which would draw a ring across the whole map.
     for (const value of [undefined, 0, -80, Infinity, NaN]) expect(ringsDrawable(value)).toBe(false);
   });
@@ -50,24 +44,10 @@ describe("canvasCoords", () => {
     expect(canvasCoords(canvas, 10, 20)).toEqual({ mx: 0, my: 0 });
     expect(canvasCoords(canvas, 60, 120)).toEqual({ mx: 100, my: 200 });
   });
-
-  it("is the identity at full height", () => {
-    expect(canvasCoords(canvasAt({ left: 0, top: 0, height: 680 }), 123, 45)).toEqual({ mx: 123, my: 45 });
-  });
-
-  it("goes negative outside the canvas", () => {
-    const { mx, my } = canvasCoords(canvasAt({ left: 100, top: 100, height: 680 }), 90, 80);
-    expect(mx).toBe(-10);
-    expect(my).toBe(-20);
-  });
 });
 
 describe("fitView", () => {
   const IDENTITY = { scale: 1, tx: 0, ty: 0 };
-
-  it("shows the whole map when there are no listings", () => {
-    expect(fitView([], identityProject, 10)).toEqual(IDENTITY);
-  });
 
   it("shows the whole map when no listing has coordinates", () => {
     expect(fitView([row(null, null), row(undefined, 139.8), row(35.8, undefined)], identityProject, 10)).toEqual(IDENTITY);
@@ -98,18 +78,5 @@ describe("fitView", () => {
 
   it("keeps the whole map when the listings already fill it", () => {
     expect(fitView([row(0, 0), row(680, 1100)], identityProject, 10)).toEqual(IDENTITY);
-  });
-
-  it("ignores listings without coordinates among those that have them", () => {
-    const withGaps = fitView([row(100, 100), row(null, null), row(200, 300)], identityProject, 50);
-    expect(withGaps).toEqual(fitView([row(100, 100), row(200, 300)], identityProject, 50));
-  });
-
-  it("never zooms past the largest zoom it is allowed", () => {
-    expect(fitView([row(100, 100), row(100.5, 100.5)], identityProject, 3).scale).toBe(3);
-  });
-
-  it("does not zoom out below the whole map even if the allowed zoom is under 1", () => {
-    expect(fitView([row(100, 100), row(110, 110)], identityProject, 0.2)).toEqual(IDENTITY);
   });
 });

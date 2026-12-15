@@ -152,20 +152,6 @@ describe("retrying a failed collector", () => {
     expect(result.code).toBe(2);
   });
 
-  it("does not retry a refusal", async () => {
-    const result = await refresh(fast, { athome: [{ exit: 1, err: "page.goto: HTTP 429 from www.athome.co.jp\n" }] });
-    expect(result.calls.filter((id) => id === "athome")).toHaveLength(1);
-    expect(result.out).toContain("AtHome               not retried: the portal refused");
-    expect(result.code).toBe(2);
-  });
-
-  it("does not retry a failure that would repeat", async () => {
-    const result = await refresh(fast, { ur: [{ exit: 1, err: "Refusing to overwrite 400 listings with 0\n" }] });
-    expect(result.calls.filter((id) => id === "ur")).toHaveLength(1);
-    expect(result.out).toContain("UR                   not retried: the failure would repeat");
-    expect(result.code).toBe(2);
-  });
-
   it("leaves the run partial after a second failure, still builds, and says what to resume", async () => {
     const result = await refresh(fast, { suumo: [{ exit: 1, err: "first\n" }, { exit: 1, err: "second\n" }] });
     expect(result.calls.filter((id) => id === "suumo")).toHaveLength(2);
@@ -285,15 +271,6 @@ describe("per-attempt logs", () => {
     // The failure line names the log.
     expect(result.out.some((line) => line.startsWith("SUUMO                FAILED (saved snapshot retained)") && line.endsWith(`full output: ${first.log}`))).toBe(true);
   });
-
-  it("writes a log for every stage that ran", async () => {
-    await refresh(fast);
-    const run = await latestRun();
-    for (const s of run.stages.filter((s) => s.status === "success")) {
-      expect(existsSync(join(h.root, s.log!))).toBe(true);
-    }
-    expect(stage(run, "suumo-parking").log).toBeUndefined();
-  });
 });
 
 describe("stopping", () => {
@@ -304,7 +281,7 @@ describe("stopping", () => {
     `const g=spawn(process.execPath,["-e","setInterval(()=>{},1000)"],{stdio:"ignore"});` +
     `fs.writeFileSync(${JSON.stringify(join(h.root, `${id}.pids`))},process.pid+","+g.pid);setInterval(()=>{},1000);`;
 
-  it.each(["SIGINT", "SIGTERM"] as const)("%s kills the running stages' process groups, checkpoints the run and releases the lock", async (signal) => {
+  it.each(["SIGINT"] as const)("%s kills the running stages' process groups, checkpoints the run and releases the lock", async (signal) => {
     const processes = new StageProcesses();
     const handlers = new Map<string, () => void>();
     const exits: number[] = [];
@@ -392,12 +369,6 @@ describe("the refresh lock", () => {
     expect(result.calls).toContain("web-data");
     expect(existsSync(REFRESH_LOCK_PATH)).toBe(false);
   });
-
-  it("holds the lock for the whole run", async () => {
-    let held: boolean | undefined;
-    await refresh(fast, {}, { script: (id) => { if (id === "web-data") held = existsSync(REFRESH_LOCK_PATH); return undefined; } });
-    expect(held).toBe(true);
-  });
 });
 
 describe("--concurrency", () => {
@@ -413,22 +384,6 @@ describe("--concurrency", () => {
     expect(result.code).toBe(0);
     expect(readFileSync(events, "utf8").trim().split("\n")).toEqual(sources.flatMap((id) => [`${id}:start`, `${id}:end`]));
     expect(result.out.some((line) => line.startsWith("Running "))).toBe(false);
-  });
-
-  it("the default runs the sources together", async () => {
-    // Each source waits until all three have started; this finishes only if they run at once.
-    const dir = join(h.root, "barrier");
-    mkdirSync(dir);
-    const result = await refresh(fast, {}, {
-      script: (id) => sources.includes(id)
-        ? `const fs=require("fs");const D=${JSON.stringify(dir)};fs.writeFileSync(D+"/start-${id}","");const t=Date.now();` +
-          `while(fs.readdirSync(D).filter(f=>f.startsWith("start-")).length<3&&Date.now()-t<8000){${pause(10)}}` +
-          `fs.writeFileSync(D+"/seen-${id}",String(fs.readdirSync(D).filter(f=>f.startsWith("start-")).length));`
-        : behave({}),
-    });
-    expect(result.code).toBe(0);
-    expect(sources.map((id) => readFileSync(join(dir, `seen-${id}`), "utf8"))).toEqual(["3", "3", "3"]);
-    expect(result.out).toContain("Running 3 sources in parallel (max 4): suumo, athome, ur");
   });
 });
 

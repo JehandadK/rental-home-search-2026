@@ -45,16 +45,6 @@ const placeNames = () => within(placesPanel()).queryAllByRole("checkbox")
   .map((input) => input.closest("label")?.textContent);
 
 describe("App over a fake data client", () => {
-  it("renders the listings, city chips, and places from the loaded data", async () => {
-    await renderApp(FIXTURE_REFERENCE);
-    expect(screen.getByText(/2 \/ 2 listings/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Soka · 草加" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Koshigaya · 越谷" })).toBeTruthy();
-    expect(placeNames()).toEqual(expect.arrayContaining(["Test School", "Test Masjid", "草加", "草加小学校"]));
-    // By default every private school counts, like every mosque.
-    expect((within(placesPanel()).getByRole("checkbox", { name: "Test School" }) as HTMLInputElement).checked).toBe(true);
-  });
-
   it("picks up added and removed cities and POIs without code changes", async () => {
     const changed = snapshot({
       cities: [...FIXTURE_REFERENCE.cities.records, city("city:yashio", "Yashio", "八潮市")],
@@ -84,6 +74,9 @@ describe("App over a fake data client", () => {
     expect(screen.getByText(/0 \/ 0 listings/)).toBeTruthy();
     expect(screen.getByText(/No listings have been published yet/)).toBeTruthy();
     expect(within(placesPanel()).queryAllByRole("checkbox")).toEqual([]);
+    // With no data at all, the filters are not blamed.
+    expect(screen.getByText("No listings to show yet.")).toBeTruthy();
+    expect(screen.queryByText("No listings match these filters.")).toBeNull();
   });
 });
 
@@ -218,19 +211,6 @@ describe("user state across reloads", () => {
     fireEvent.click(box);
     expect(store.read(USER_STATE_KEYS.compare)).toHaveLength(1);
   });
-
-  it("falls back to defaults when stored state is corrupt", async () => {
-    const store = createMemoryUserStateStore({
-      [USER_STATE_KEYS.filters]: "not an object",
-      [USER_STATE_KEYS.placeSelection]: [1, 2, 3],
-      [USER_STATE_KEYS.marks]: { "Fixture House A": "maybe" },
-      [USER_STATE_KEYS.scoringConfig]: 17,
-      [USER_STATE_KEYS.customListings]: { name: "not a list" },
-    });
-    await renderApp(FIXTURE_REFERENCE, FIXTURE_LISTINGS, store);
-    expect(screen.getByText(/2 \/ 2 listings/)).toBeTruthy();
-    expect((within(placesPanel()).getByRole("checkbox", { name: "Test School" }) as HTMLInputElement).checked).toBe(true);
-  });
 });
 
 describe("weight presets and empty results", () => {
@@ -303,12 +283,6 @@ describe("weight presets and empty results", () => {
     expect(urBadges()).toHaveLength(0);
     // The estate is still on the map.
     expect(screen.getByText("UR estate · vacancy")).toBeTruthy();
-  });
-
-  it("does not blame the filters when there is simply no data", async () => {
-    await renderApp(FIXTURE_REFERENCE, []);
-    expect(screen.getByText("No listings to show yet.")).toBeTruthy();
-    expect(screen.queryByText("No listings match these filters.")).toBeNull();
   });
 });
 

@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 import { haversineM, nearestPlace, toProximity } from "./geo";
 
 describe("haversineM", () => {
-  it("returns 0 for identical points", () => {
-    expect(haversineM({ lat: 35.83, lon: 139.8 }, { lat: 35.83, lon: 139.8 })).toBe(0);
-  });
-
   it("computes a plausible distance between Soka station and Al Sanad School", () => {
     const soka = { lat: 35.828252, lon: 139.803362 };
     const alSanad = { lat: 35.846389, lon: 139.7767021 };

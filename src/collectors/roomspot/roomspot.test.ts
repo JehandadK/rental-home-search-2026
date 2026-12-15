@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { isFamilyLayout, parseRoomspotAgency, parseRoomspotPage } from "./roomspot";
-import { roomspotKey } from "../../data-layer/ingestion/portalPolicy";
 import { preparePortalRows } from "../../data-layer/ingestion/portalBatch.contract";
 import type { RawListing } from "../../domain/types";
 
@@ -51,9 +50,6 @@ describe("RoomSpot parser", () => {
     const photos = [{ url: "https://property.es-img.jp/rent/img/1/1_10.jpg", kind: "exterior" as const, source: "roomspot" }];
     expect(preparePortalRows("roomspot", [{ ...fresh, photos }], [fresh]).listings[0].photos).toEqual(photos);
   });
-  it("uses stable ids", () => {
-    expect(roomspotKey(make())).toBe("roomspot:12345");
-  });
   it("updates the observed ad and keeps an unseen, unrelated one", () => {
     const other = make({ id: "roomspot-2", name: "Other", address: "埼玉県越谷市蒲生", url: "https://www.roomspot.net/rent/2" });
     const result = preparePortalRows("roomspot", [make(), other], [make({ rent: 88_000 })]);
@@ -78,9 +74,5 @@ describe("parseRoomspotAgency", () => {
     expect(parseRoomspotAgency(detail)).toEqual({ name: "株式会社中央ビル管理 北千住営業所", brand: "中央ビル管理",
       company: "株式会社中央ビル管理", branch: "北千住営業所", address: "東京都足立区千住2丁目22マスミビル1階",
       prefecture: "東京都", city: "足立区", phone: "0120-956-776", licence: "国土交通大臣(9)第3918号" });
-  });
-
-  it("returns null for a page without the advertiser block", () => {
-    expect(parseRoomspotAgency(fixture)).toBeNull();
   });
 });

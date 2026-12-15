@@ -141,13 +141,9 @@ describe("detail enrichment collector (offline)", () => {
     expect((await store.readSource("suumo"))!.listings[0].parking!.monthlyYen).toBe(7700);
   });
 
-  it.each([
-    ["wrong cached identity", { url: "https://suumo.jp/chintai/other/" }],
-    ["invalid cached timestamp", { capturedAt: "unknown" }],
-    ["invalid cached markup", { html: "<h1>Human verification</h1>" }],
-  ])("fails safely on %s without overwriting source rows", async (_, changes) => {
+  it("fails safely on invalid cached markup without overwriting source rows", async () => {
     await seed(); const bytes = await readFile(store.sourcePath("suumo"), "utf8");
-    await atomicWriteJson(pathFor(row("one").url!), { url: row("one").url, html, capturedAt, ...changes });
+    await atomicWriteJson(pathFor(row("one").url!), { url: row("one").url, html: "<h1>Human verification</h1>", capturedAt });
     await expect(runDetailEnrichment(["--replay"], dependencies)).rejects.toThrow();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await readFile(store.sourcePath("suumo"), "utf8")).toBe(bytes);

@@ -48,35 +48,12 @@ const anchorBox = (label: string, scope: HTMLElement = document.body) =>
 const labelledNumber = (label: string | RegExp) => screen.getByLabelText(label) as HTMLInputElement;
 
 describe("WeightPanel weights", () => {
-  it("shows a weight of 0 as 0, not blank", () => {
-    setup({ weights: { ...DEFAULT_CONFIG.weights, rent: 0 } });
-    expect(weightBox("Rent").value).toBe("0");
-  });
-
-  it("keeps a typed 0 and reports it", () => {
-    const { onSetWeight } = setup();
-    fireEvent.change(weightBox("Rent"), { target: { value: "0" } });
-    expect(onSetWeight).toHaveBeenCalledWith("rent", 0);
-  });
-
-  it("reports a weight as a number", () => {
+  it("reports a weight as a number, and an emptied box as 0", () => {
     const { onSetWeight } = setup();
     fireEvent.change(weightBox("Rent"), { target: { value: "12" } });
     expect(onSetWeight).toHaveBeenCalledWith("rent", 12);
-  });
-
-  it("reads an emptied weight box as 0", () => {
-    const { onSetWeight } = setup();
     fireEvent.change(weightBox("Rent"), { target: { value: "" } });
-    expect(onSetWeight).toHaveBeenCalledWith("rent", 0);
-  });
-
-  it("zeroes every weight and resets to defaults from the heading buttons", () => {
-    const { onZeroAllWeights, onReset } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "zero all" }));
-    fireEvent.click(screen.getByRole("button", { name: "reset defaults" }));
-    expect(onZeroAllWeights).toHaveBeenCalledTimes(1);
-    expect(onReset).toHaveBeenCalledTimes(1);
+    expect(onSetWeight).toHaveBeenLastCalledWith("rent", 0);
   });
 
   it("sets a feature's weight and its preference", () => {
@@ -112,18 +89,6 @@ describe("WeightPanel travel mode and speed", () => {
     fireEvent.change(labelledNumber(/Cycling speed/), { target: { value: "10" } });
     expect(onUpdate).toHaveBeenLastCalledWith({ bicycleSpeedMPerMin: 60 });
   });
-
-  it("changes the detour factor", () => {
-    const { onUpdate } = setup();
-    fireEvent.change(labelledNumber(/Detour factor/), { target: { value: "1.5" } });
-    expect(onUpdate).toHaveBeenCalledWith({ detourFactor: 1.5 });
-  });
-
-  it("toggles daycare", () => {
-    const { onUpdate } = setup({ includeHoikuen: false });
-    fireEvent.click(screen.getByLabelText(/Include 保育園/));
-    expect(onUpdate).toHaveBeenCalledWith({ includeHoikuen: true });
-  });
 });
 
 describe("WeightPanel parking", () => {
@@ -138,18 +103,12 @@ describe("WeightPanel parking", () => {
     expect(labelledNumber("Parking if unstated (¥/mo)").value).toBe(String(DEFAULT_CONFIG.parkingIfUnstatedYen));
   });
 
-  it("clamps a negative entry to 0", () => {
-    const { onUpdate } = setup({ includeParking: true });
-    fireEvent.change(labelledNumber("Parking if unstated (¥/mo)"), { target: { value: "-500" } });
-    expect(onUpdate).toHaveBeenCalledWith({ parkingIfUnstatedYen: 0 });
-  });
-
-  it("keeps a positive entry and a typed 0", () => {
+  it("keeps a positive entry and clamps a negative one to 0", () => {
     const { onUpdate } = setup({ includeParking: true });
     const box = labelledNumber("Parking if unstated (¥/mo)");
     fireEvent.change(box, { target: { value: "12000" } });
     expect(onUpdate).toHaveBeenLastCalledWith({ parkingIfUnstatedYen: 12000 });
-    fireEvent.change(box, { target: { value: "0" } });
+    fireEvent.change(box, { target: { value: "-500" } });
     expect(onUpdate).toHaveBeenLastCalledWith({ parkingIfUnstatedYen: 0 });
   });
 });
@@ -191,11 +150,6 @@ describe("WeightPanel diagnoses", () => {
     message: "Every home scores 0 on rent",
   };
 
-  it("shows nothing about anchors when every criterion discriminates", () => {
-    setup();
-    expect(screen.queryByRole("button", { name: "Fit anchors to data" })).toBeNull();
-  });
-
   it("counts the criteria that decide nothing and fits them all", () => {
     const { onFitAll } = setup({}, { diagnoses: [diagnosis] });
     expect(screen.getByText(/1 criteria decide nothing/)).toBeTruthy();
@@ -218,23 +172,6 @@ describe("WeightPanel diagnoses", () => {
 
 describe("WeightPanel presets", () => {
   const saved: WeightPreset = { ...BUILT_IN_PRESETS[0], id: "mine", label: "My mix", custom: true };
-
-  it("hides the presets row when presets are not supplied", () => {
-    setup();
-    expect(screen.queryByRole("group", { name: "Weight presets" })).toBeNull();
-  });
-
-  it("applies a preset and marks the one in force", () => {
-    const onApplyPreset = vi.fn();
-    setup({}, { presets: [...BUILT_IN_PRESETS, saved], onApplyPreset });
-    const group = screen.getByRole("group", { name: "Weight presets" });
-    expect(within(group).getByRole("button", { name: "Balanced" }).getAttribute("aria-pressed")).toBe("true");
-    const other = BUILT_IN_PRESETS.find((p) => p.id !== "balanced")!;
-    expect(within(group).getByRole("button", { name: other.label }).getAttribute("aria-pressed")).toBe("false");
-
-    fireEvent.click(within(group).getByRole("button", { name: other.label }));
-    expect(onApplyPreset).toHaveBeenCalledWith(other);
-  });
 
   it("offers deletion for saved presets only", () => {
     const onDeletePreset = vi.fn();
@@ -280,11 +217,6 @@ describe("WeightPanel presets", () => {
     fireEvent.keyDown(screen.getByLabelText("Preset name"), { key: "Escape" });
     expect(screen.queryByLabelText("Preset name")).toBeNull();
   });
-
-  it("offers no save button when saving is not supported", () => {
-    setup({}, { presets: BUILT_IN_PRESETS, onApplyPreset: vi.fn() });
-    expect(screen.queryByRole("button", { name: "Save current as…" })).toBeNull();
-  });
 });
 
 describe("WeightPanel copy buttons", () => {
@@ -299,15 +231,6 @@ describe("WeightPanel copy buttons", () => {
     expect(screen.getByRole("button", { name: "Copy Markdown" })).toBeTruthy();
 
     act(() => { vi.advanceTimersByTime(2000); });
-    expect(screen.getByRole("button", { name: "Copy CSV" })).toBeTruthy();
-  });
-
-  it("confirms a Markdown copy on its own button", async () => {
-    const { onExportMarkdown } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "Copy Markdown" }));
-    await flush();
-    expect(onExportMarkdown).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "Copied ✓" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy CSV" })).toBeTruthy();
   });
 

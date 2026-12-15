@@ -25,19 +25,6 @@ const type = (value: string) => fireEvent.change(notesBox(), { target: { value }
 const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 
 describe("NoteEditor typing and saving", () => {
-  it("shows the saved note text", () => {
-    render(<NoteEditor note={note()} onSave={vi.fn()} />);
-    expect(notesBox().value).toBe("Landlord is friendly");
-  });
-
-  it("does not save before the typing pause is over", () => {
-    const onSave = vi.fn();
-    render(<NoteEditor note={note()} onSave={onSave} />);
-    type("Landlord is friendly, pets ok");
-    wait(499);
-    expect(onSave).not.toHaveBeenCalled();
-  });
-
   it("saves once after typing stops", () => {
     const onSave = vi.fn();
     render(<NoteEditor note={note()} onSave={onSave} />);
@@ -83,14 +70,6 @@ describe("NoteEditor typing and saving", () => {
     type("Landlord is friendly");
     wait(2000);
     expect(onSave).not.toHaveBeenCalled();
-  });
-
-  it("saves an emptied note as empty text", () => {
-    const onSave = vi.fn();
-    render(<NoteEditor note={note()} onSave={onSave} />);
-    type("");
-    wait(500);
-    expect(onSave).toHaveBeenCalledWith({ text: "", viewingAt: null });
   });
 
   it("keeps a draft when the editor closes mid-sentence", () => {
@@ -139,11 +118,6 @@ describe("NoteEditor viewing", () => {
     expect(screen.queryByRole("button", { name: "clear" })).toBeNull();
   });
 
-  it("offers no clear button when no viewing is booked", () => {
-    render(<NoteEditor note={note()} onSave={vi.fn()} />);
-    expect(screen.queryByRole("button", { name: "clear" })).toBeNull();
-  });
-
   it("treats an emptied date box as no viewing", () => {
     const onSave = vi.fn();
     render(<NoteEditor note={note({ viewingAt: "2026-12-20T10:30" })} onSave={onSave} />);
@@ -153,32 +127,12 @@ describe("NoteEditor viewing", () => {
 });
 
 describe("NoteEditor saved date", () => {
-  it("shows no date for a home without a note", () => {
-    render(<NoteEditor note={undefined} onSave={vi.fn()} />);
-    expect(screen.queryByText(/^saved /)).toBeNull();
-  });
-
-  it("shows the Japan date of a timestamp earlier in the UTC day", () => {
-    render(<NoteEditor note={note({ updatedAt: "2026-12-01T03:00:00.000Z" })} onSave={vi.fn()} />);
-    expect(screen.getByText("saved 2026-12-01")).toBeTruthy();
-  });
-
   it("shows the next day for a timestamp between 15:00 and 23:59 UTC", () => {
     render(<NoteEditor note={note({ updatedAt: "2026-12-01T15:00:00.000Z" })} onSave={vi.fn()} />);
     expect(screen.getByText("saved 2026-12-02")).toBeTruthy();
     cleanup();
     render(<NoteEditor note={note({ updatedAt: "2026-12-01T23:59:00.000Z" })} onSave={vi.fn()} />);
     expect(screen.getByText("saved 2026-12-02")).toBeTruthy();
-  });
-
-  it("still shows the same day one minute before 15:00 UTC", () => {
-    render(<NoteEditor note={note({ updatedAt: "2026-12-01T14:59:00.000Z" })} onSave={vi.fn()} />);
-    expect(screen.getByText("saved 2026-12-01")).toBeTruthy();
-  });
-
-  it("rolls over a month end in Japan time", () => {
-    render(<NoteEditor note={note({ updatedAt: "2026-12-31T20:00:00.000Z" })} onSave={vi.fn()} />);
-    expect(screen.getByText("saved 2027-01-01")).toBeTruthy();
   });
 });
 

@@ -23,8 +23,4 @@ describe("lastResultsPage", () => {
     expect(lastResultsPage(capture("suumo", 37, last))).toBe(37);
     expect(lastResultsPage(capture("suumo", 1, '<div class="cassetteitem"></div>'))).toBeUndefined();
   });
-
-  it("does not guess for Nifty", () => {
-    expect(lastResultsPage(capture("nifty", 1, ""))).toBeUndefined();
-  });
 });

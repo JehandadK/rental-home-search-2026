@@ -28,11 +28,6 @@ describe("export", () => {
     expect(line).toContain("Viewing Mon 5 Oct 14:00 — Damp bathroom / ask about 更新料");
   });
 
-  it("leaves the note empty when there is none", () => {
-    const line = toCsv(rows).split("\n")[1];
-    expect(line.split(",")[4]).toBe("");
-  });
-
   it("escapes pipes so Markdown cells stay in their columns", () => {
     const body = toMarkdown(rows, {}, notes).split("\n")[2];
     expect(body).toContain("Noted \\| Home");

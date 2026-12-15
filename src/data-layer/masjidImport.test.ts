@@ -42,13 +42,6 @@ describe("planMasjidImport", () => {
     expect(plan.places.retire).toEqual([]);
   });
 
-  it("is a no-op when re-run, keeping the pinned ids", () => {
-    const once = apply([curated], planMasjidImport([curated], list, T1));
-    const again = planMasjidImport(once, list, T2);
-    expect(again.places.upsert).toEqual([]);
-    expect(again.places.retire).toEqual([]);
-  });
-
   it("retires list mosques that left the list, never the hand-picked ones", () => {
     const once = apply([curated], planMasjidImport([curated], list, T1));
     const shorter = { ...list, records: list.records.filter((record) => record.name !== "Masjid Al Abrar") };

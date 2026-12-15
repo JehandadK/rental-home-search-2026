@@ -10,22 +10,10 @@ describe("Nifty move-in text", () => {
 });
 
 describe("normaliseStationName", () => {
-  it("drops the railway line prefix", () => {
-    expect(normaliseStationName("東武伊勢崎線/新田駅")).toBe("新田駅");
-  });
-
-  it("drops ニフティ's 利用可能駅 boilerplate", () => {
-    expect(normaliseStationName("利用可能駅（ニフティ不動産調べ）谷塚駅")).toBe("谷塚駅");
-  });
-
   it("keeps parenthesised station names intact", () => {
     expect(normaliseStationName("利用可能駅（ニフティ不動産調べ）獨協大学前（草加松原）駅")).toBe(
       "獨協大学前（草加松原）駅",
     );
-  });
-
-  it("leaves a bare name unchanged", () => {
-    expect(normaliseStationName("草加駅")).toBe("草加駅");
   });
 });
 

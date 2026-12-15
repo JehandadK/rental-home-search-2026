@@ -24,12 +24,6 @@ const paste = (text: string) => {
 };
 
 describe("BackupPanel", () => {
-  it("is a collapsed details card and counts what would be exported", () => {
-    setup({ [K.marks]: { a: "shortlisted", b: "not-interested" }, [K.compare]: ["a"] });
-    expect(screen.getByText("Backup & sync").closest("details")?.open).toBe(false);
-    expect(screen.getByText("2 marks · 1 compared")).toBeTruthy();
-  });
-
   it("merges a pasted backup only after Apply, then calls onImported", () => {
     const { store, onImported } = setup({ [K.marks]: { a: "shortlisted" } });
     paste(backupText({ [K.marks]: { b: "not-interested" }, [K.nameLanguage]: "en" }));

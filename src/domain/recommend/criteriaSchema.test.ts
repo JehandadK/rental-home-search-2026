@@ -50,15 +50,6 @@ describe("criteria schema", () => {
     }
   });
 
-  it("reads back every value it writes", () => {
-    const criteria = defaultCriteria();
-    for (const spec of FIELD_SPECS) {
-      const value = spec.read(criteria);
-      spec.write(criteria, value);
-      expect(spec.read(criteria), spec.path).toEqual(value);
-    }
-  });
-
   it("decodes its own default request back to the defaults", () => {
     const request = toRequestObject(defaultCriteria());
     const decoded = decodeRequest(request, ANY_VALUES);

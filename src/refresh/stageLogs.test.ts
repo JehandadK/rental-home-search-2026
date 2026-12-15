@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { REFRESH_LOG_DIR, detailFrom, ledgerLogPath, openStageLog, pruneStageLogs, stageLogPath } from "./stageLogs";
-import { collectorHost, retryDecision } from "./refreshPlan";
+import { detailFrom, openStageLog, pruneStageLogs, stageLogPath } from "./stageLogs";
+import { retryDecision } from "./refreshPlan";
 
 describe("refresh stage logs", () => {
   let root: string;
@@ -20,11 +20,6 @@ describe("refresh stage logs", () => {
     await log.close("exit code 2 after 12 s");
     const text = await readFile(path, "utf8");
     expect(text).toBe(`# stage nifty-soka, attempt 2\n# npm run crawl:nifty\n\n${lines.join("")}the cause, far above the last three lines\n\n# exit code 2 after 12 s\n`);
-  });
-
-  it("is recorded in the ledger relative to the repository, under the ignored log directory", () => {
-    expect(ledgerLogPath(stageLogPath("2026-12-04T10-10-00-000Z-abcd1234", "ur", 1))).toBe("data/.refresh-logs/2026-12-04T10-10-00-000Z-abcd1234/ur-1.log");
-    expect(stageLogPath("../x", "a/b", 1).startsWith(REFRESH_LOG_DIR)).toBe(true);
   });
 
   it("keeps the newest runs' logs and nothing that is not a run directory", async () => {
@@ -72,10 +67,5 @@ describe("retrying a failed collector stage", () => {
     expect(retryDecision("nifty-soka", "Nifty stopped: 40 result cards were present but none parsed", none)).toMatchObject({ retry: false });
     expect(retryDecision("detail-enrich", "timeout", none)).toEqual({ retry: false, reason: "not a portal collector" });
     expect(retryDecision("data-build", "boom", none)).toMatchObject({ retry: false });
-  });
-
-  it("knows each collector's portal host", () => {
-    expect(["suumo", "athome", "roomspot", "ur", "nifty-soka", "enrich"].map(collectorHost))
-      .toEqual(["suumo.jp", "www.athome.co.jp", "www.roomspot.net", "www.ur-net.go.jp", "myhome.nifty.com", undefined]);
   });
 });

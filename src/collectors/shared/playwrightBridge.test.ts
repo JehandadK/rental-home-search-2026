@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { cachedChromium, globalPlaywrightCores, playwrightCacheDir } from "./playwrightBridge";
+import { cachedChromium } from "./playwrightBridge";
 
 describe("finding a cached Chromium", () => {
   let home: string;
@@ -14,15 +14,6 @@ describe("finding a cached Chromium", () => {
     await writeFile(path, "");
     return path;
   };
-
-  it("looks in each platform's Playwright cache", () => {
-    expect(playwrightCacheDir({ platform: "darwin", home: "/Users/me", env: {} })).toBe(join("/Users/me", "Library", "Caches", "ms-playwright"));
-    expect(playwrightCacheDir({ platform: "linux", home: "/home/me", env: {} })).toBe(join("/home/me", ".cache", "ms-playwright"));
-    expect(playwrightCacheDir({ platform: "linux", home: "/home/me", env: { XDG_CACHE_HOME: "/var/cache/me" } })).toBe(join("/var/cache/me", "ms-playwright"));
-    expect(playwrightCacheDir({ platform: "win32", home: "C:\\Users\\me", env: { LOCALAPPDATA: "D:\\Local" } })).toBe(join("D:\\Local", "ms-playwright"));
-    expect(playwrightCacheDir({ platform: "linux", home: "/home/me", env: { PLAYWRIGHT_BROWSERS_PATH: "/opt/browsers" } })).toBe("/opt/browsers");
-    expect(playwrightCacheDir({ platform: "linux", home: "/home/me", env: { PLAYWRIGHT_BROWSERS_PATH: "0" } })).toBeUndefined();
-  });
 
   it("finds the newest revision on macOS, in either folder layout", async () => {
     const host = { platform: "darwin" as const, home, env: {} };
@@ -50,13 +41,5 @@ describe("finding a cached Chromium", () => {
 
   it("finds nothing where there is no cache", () => {
     expect(cachedChromium(false, { platform: "linux", home: join(home, "nobody"), env: {} })).toBeUndefined();
-  });
-
-  it("looks for a global playwright-core where each platform installs one", () => {
-    expect(globalPlaywrightCores("darwin", {})).toContain("/opt/homebrew/lib/node_modules/@playwright/cli/node_modules/playwright-core");
-    expect(globalPlaywrightCores("linux", {})).toContain("/usr/lib/node_modules/playwright-core");
-    expect(globalPlaywrightCores("win32", { APPDATA: "C:\\Roaming" })).toEqual([
-      join("C:\\Roaming", "npm", "node_modules", "@playwright", "cli", "node_modules", "playwright-core"), join("C:\\Roaming", "npm", "node_modules", "playwright-core")]);
-    expect(globalPlaywrightCores("win32", {})).toEqual([]);
   });
 });

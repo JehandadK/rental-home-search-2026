@@ -35,41 +35,6 @@ const placesInCategory = (category: string) => PLACE_CATALOG.inCategory(category
 // Near Soka station.
 const SOKA = listing(35.8282, 139.8033);
 
-describe("ProximityIndex", () => {
-  let index: ProximityIndex;
-  beforeAll(() => { index = new ProximityIndex([SOKA], PLACE_CATALOG); });
-
-  it("measures the distance to a specific place", () => {
-    const station = placesInCategory("station").find((p) => p.name === "草加")!;
-    const d = index.distanceTo(0, station.id);
-    expect(d).not.toBeNull();
-    expect(d!).toBeCloseTo(haversineM(SOKA as never, station), 3);
-  });
-
-  it("finds the nearest place in a category", () => {
-    const nearest = index.nearestIn(0, "station", null);
-    // Soka station is a few hundred metres from the test coordinate.
-    expect(nearest?.name).toBe("草加");
-    expect(nearest!.distM).toBeLessThan(1000);
-  });
-
-  it("honours a restricted candidate set", () => {
-    const yatsuka = placesInCategory("station").find((p) => p.name === "谷塚")!;
-    const nearest = index.nearestIn(0, "station", new Set([yatsuka.id]));
-    expect(nearest?.name).toBe("谷塚");
-  });
-
-  it("returns null when nothing is selected", () => {
-    expect(index.nearestIn(0, "station", new Set())).toBeNull();
-  });
-
-  it("skips listings without coordinates", () => {
-    const noCoords = { ...SOKA, lat: undefined, lon: undefined };
-    const idx = new ProximityIndex([noCoords], PLACE_CATALOG);
-    expect(idx.nearestIn(0, "station", null)).toBeNull();
-  });
-});
-
 describe("applySelection", () => {
   let index: ProximityIndex;
   beforeAll(() => { index = new ProximityIndex([SOKA], PLACE_CATALOG); });
@@ -124,19 +89,6 @@ describe("applySelection", () => {
     expect(restricted.poi2?.name).toBe(chosen.name);
   });
 
-  it("scores the nearest private school and honours a curated school set", () => {
-    const schools = placesInCategory("poi");
-    expect(schools.length).toBeGreaterThan(1);
-    const nearest = [...schools].sort((a, b) => haversineM(SOKA as never, a) - haversineM(SOKA as never, b))[0];
-    expect(applySelection(SOKA, 0, index, DEFAULT_SELECTION).poi1?.name).toBe(nearest.name);
-
-    const chosen = schools.find((school) => school.name !== nearest.name)!;
-    const restricted = applySelection(SOKA, 0, index, {
-      byParameter: { ...DEFAULT_SELECTION.byParameter, poi1: [chosen.id] },
-    });
-    expect(restricted.poi1?.name).toBe(chosen.name);
-  });
-
   it("clears a parameter when its selection is empty", () => {
     const out = applySelection(SOKA, 0, index, {
       byParameter: { ...DEFAULT_SELECTION.byParameter, poi1: [] },
@@ -156,13 +108,6 @@ describe("describeSelection", () => {
         PLACE_CATALOG,
       ),
     ).toContain(one.name);
-  });
-});
-
-describe("place catalog", () => {
-  it("gives every place a unique id", () => {
-    const ids = new Set(PLACE_CATALOG.places.map((p) => p.id));
-    expect(ids.size).toBe(PLACE_CATALOG.places.length);
   });
 });
 

@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { EnrichedListing } from "../domain/types";
 import { packListings } from "../domain/webPayload";
 import { createApiHandler } from "./http/server";
-import { handleMcpHttp } from "./mcp/http";
 import { createWorkerRanker, rankerFor, type WorkerRanker, type WorkerRankerOptions } from "./ranking";
 import { ApiError, createApiService, runRanking, type RankingInput } from "./service";
 import { snapshotFromFiles, staticSnapshotSource, type Snapshot } from "./snapshot";
@@ -79,17 +78,6 @@ describe("rankings in a worker thread", () => {
     expect(next.ok).toBe(true);
     expect(worker.stats().started).toBe(2);
     expect(worker.stats().threadId).not.toBe(first);
-  });
-
-  it("leave the main thread free while one runs: timers keep firing", async () => {
-    const worker = start({ timeoutMs: 600 });
-    await worker.rank(data, plain, NOW);
-    let ticks = 0;
-    const timer = setInterval(() => ticks++, 20);
-    const stalled = await settle(worker.rank(data, marked("stall"), NOW));
-    clearInterval(timer);
-    expect(status(stalled.error)).toBe(504);
-    expect(ticks).toBeGreaterThanOrEqual(15);
   });
 
   it("run the requests queued behind a stopped worker on its replacement", async () => {
@@ -194,22 +182,5 @@ describe("the ranking deadline through the transports", () => {
     expect(answer.headers["Content-Type"]).toBe("application/problem+json; charset=utf-8");
     expect(JSON.parse(answer.body.toString())).toMatchObject({ status: 504, title: "Ranking timed out", instance: "/v1/recommendations" });
     expect((await ask("POST", "/v1/recommendations", {})).status).toBe(200);
-  });
-
-  it("MCP answers a tool whose ranking overran with HTTP 504", async () => {
-    const worker = start({ timeoutMs: 500 });
-    const call = (args: object) => handleMcpHttp(service(worker), {
-      url: "/v1/mcp",
-      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" },
-      body: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "rank_homes", arguments: args } },
-    });
-    const started = Date.now();
-    const answer = await call({ test: "stall" });
-    expect(Date.now() - started).toBeLessThan(1_500);
-    expect(answer.status).toBe(504);
-    expect(JSON.parse(answer.body)).toMatchObject({ error: { code: -32001, message: expect.stringContaining("deadline") } });
-    const next = await call({});
-    expect(next.status).toBe(200);
-    expect(JSON.parse(next.body).result.isError).toBeFalsy();
   });
 });

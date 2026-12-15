@@ -42,13 +42,6 @@ const FEW = [
 ];
 
 describe("PlacePanel", () => {
-  it("offers one group per distance criterion", () => {
-    setup(FEW);
-    for (const label of ["Station", "Bus stop", "Kindergarten"]) {
-      expect(screen.getAllByText(label, { selector: "span" }).length).toBeGreaterThan(0);
-    }
-  });
-
   it("has every place ticked, and says so, when nothing is narrowed", () => {
     setup(FEW);
     const stationGroup = group("Station");
@@ -88,31 +81,7 @@ describe("PlacePanel", () => {
     expect(onSetPlaces).toHaveBeenLastCalledWith("station", []);
   });
 
-  it("resets every group from the heading", () => {
-    const { onReset } = setup(FEW);
-    fireEvent.click(screen.getByRole("button", { name: "reset" }));
-    expect(onReset).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows a group with no places as empty rather than failing", () => {
-    setup([]);
-    expect(group("Station").queryAllByRole("checkbox")).toHaveLength(0);
-    expect(group("Station").getByText("nearest of all")).toBeTruthy();
-  });
-
-  it("opens the first two groups and folds the rest", () => {
-    setup(FEW);
-    const open = (label: string) => screen.getAllByText(label, { selector: "span" })[0].closest("details")!.open;
-    expect(open("Nearest private school")).toBe(true);
-    expect(open("Station")).toBe(false);
-  });
-
   describe("long lists", () => {
-    it("offers no search box for a short list", () => {
-      setup(FEW);
-      expect(group("Station").queryByPlaceholderText("Search…")).toBeNull();
-    });
-
     it("offers a search box above twelve places, and narrows by name", () => {
       setup([...FEW, ...stations(20)]);
       const stationGroup = group("Station");

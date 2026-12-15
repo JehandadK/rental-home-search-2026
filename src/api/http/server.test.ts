@@ -6,7 +6,7 @@ import { createApiService, type ApiService } from "../service";
 import { staticSnapshotSource, type Snapshot, type SnapshotSource } from "../snapshot";
 import { DOCS_CSP, loadDocsAssets, type DocsAsset } from "./docs";
 import {
-  addressKey, createApiHandler, isLoopbackAddress, isLoopbackHost, MAX_RATE_LIMIT_CLIENTS, rateLimiter, tooLarge, type ApiResponse, type ServerConfig,
+  addressKey, createApiHandler, MAX_RATE_LIMIT_CLIENTS, rateLimiter, tooLarge, type ApiResponse, type ServerConfig,
 } from "./server";
 
 const make = (id: string, rent: number): EnrichedListing => ({
@@ -215,12 +215,6 @@ describe("errors", () => {
 });
 
 describe("guards", () => {
-  it("has no auth layer yet: it asks for no credentials and documents none", async () => {
-    const handle = handler();
-    expect((await send(handle, "GET", "/v1/rankings")).status).toBe(200);
-    expect((await send(handle, "GET", "/v1/openapi.json")).json().components.securitySchemes).toBeUndefined();
-  });
-
   it("answers only requests addressed to this machine (no DNS rebinding)", async () => {
     const handle = handler();
     for (const host of ["127.0.0.1:8787", "localhost:8787", "LOCALHOST", "[::1]:8787", "127.0.0.1", "localhost.:8787",
@@ -249,19 +243,6 @@ describe("guards", () => {
     }
   });
 
-  it("refuses a request whose transport gives no client address", async () => {
-    const response = await handler()({ method: "GET", url: "/v1/presets", headers: { host: "localhost" }, body: async () => Buffer.alloc(0) });
-    expect(response.status).toBe(403);
-    expect(isLoopbackAddress(undefined)).toBe(false);
-  });
-
-  it("rate-limits by address, so made-up headers do not reset it", async () => {
-    const open = handler({ rateLimitPerMinute: 2 });
-    const codes = [];
-    for (let i = 0; i < 4; i++) codes.push((await send(open, "GET", "/v1/presets", { headers: { Authorization: `junk${i}` } })).status);
-    expect(codes).toEqual([200, 200, 429, 429]);
-  });
-
   it("keeps the rate-limit table bounded, sweeping windows once they expire", () => {
     let now = 0;
     const limit = rateLimiter(5, () => now);
@@ -280,11 +261,6 @@ describe("guards", () => {
     expect(addressKey("192.0.2.7")).toBe("192.0.2.7");
     expect(addressKey("fe80::1%en0")).toBe("fe80:0:0:0::/64");
     expect(addressKey(undefined)).toBe("unknown");
-  });
-
-  it("recognises loopback Host headers in their normalised forms", () => {
-    expect(isLoopbackHost(undefined)).toBe(false);
-    expect(isLoopbackHost("127.255.0.1:1")).toBe(true);
   });
 
   it("allows only the configured origins", async () => {

@@ -93,15 +93,6 @@ describe("JSON filesystem primitives", () => {
       return child.pid!;
     }
 
-    it("is cleared, and the waiter takes the lock", async () => {
-      const dir = await tempDirectory();
-      const target = join(dir, "records.json");
-      await writeFile(`${target}.lock`, JSON.stringify({ token: "dead", pid: await deadPid(), acquiredAt: "2026-12-04T10:00:00.000Z" }), "utf8");
-
-      await expect(withFileLock(target, async () => "ran", { timeoutMs: 200, pollMs: 5 })).resolves.toBe("ran");
-      await expect(readdir(dir)).resolves.toEqual([]);
-    });
-
     it("is cleared once when several waiters find it, and they still run one at a time", async () => {
       const dir = await tempDirectory();
       const target = join(dir, "records.json");

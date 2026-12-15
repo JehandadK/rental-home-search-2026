@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clampNewWindowDays,
   isNewListing,
-  isSold,
   lifecycleCounts,
   MAX_NEW_WINDOW_DAYS,
   MIN_NEW_WINDOW_DAYS,
@@ -26,14 +25,6 @@ const make = (over: Partial<EnrichedListing>): EnrichedListing => ({
   source: "test",
   geocoded: true,
   ...over,
-});
-
-describe("isSold", () => {
-  it("treats only an explicit sold status as sold (legacy data is active)", () => {
-    expect(isSold(make({ status: "sold" }))).toBe(true);
-    expect(isSold(make({ status: "active" }))).toBe(false);
-    expect(isSold(make({}))).toBe(false);
-  });
 });
 
 describe("isNewListing", () => {

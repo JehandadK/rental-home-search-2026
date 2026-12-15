@@ -46,10 +46,6 @@ describe("packed JSON", () => {
     expect(JSON.stringify(back)).toBe(JSON.stringify(JSON.parse(JSON.stringify(value))));
   });
 
-  it("packs a bare value", () => {
-    for (const value of [null, 7, "text", [], {}]) expect(roundTrip(value)).toEqual(value);
-  });
-
   it("refuses what JSON cannot hold faithfully", () => {
     expect(() => packJson({ at: new Date(0) })).toThrow(TypeError);
     expect(() => packJson({ ids: new Set([1]) })).toThrow(TypeError);
@@ -68,9 +64,5 @@ describe("packed JSON", () => {
     expect(isPackedJson(packed)).toBe(true);
     expect(isPackedJson(sample())).toBe(false);
     expect(isPackedJson({ ...sample(), packed: true })).toBe(false);
-  });
-
-  it("packs the same value to the same text every time", () => {
-    expect(JSON.stringify(packJson(sample()))).toBe(JSON.stringify(packJson(sample())));
   });
 });

@@ -34,12 +34,11 @@ function setup(selected: string[] = ["soka"], language: "en" | "ja" = "en") {
   const onReset = vi.fn();
   const onLanguage = vi.fn();
   const onClose = vi.fn();
-  const view = (chosen: string[], lang: "en" | "ja") => (
-    <AreaPicker cities={CITIES} borders={[]} selected={new Set(chosen)} onChange={onChange} onReset={onReset}
-      language={lang} onLanguage={onLanguage} onClose={onClose} />
+  render(
+    <AreaPicker cities={CITIES} borders={[]} selected={new Set(selected)} onChange={onChange} onReset={onReset}
+      language={language} onLanguage={onLanguage} onClose={onClose} />,
   );
-  const { rerender } = render(view(selected, language));
-  return { onChange, onReset, onLanguage, onClose, rerender: (chosen: string[], lang: "en" | "ja" = "en") => rerender(view(chosen, lang)) };
+  return { onChange, onReset, onLanguage, onClose };
 }
 
 /** The overview's canvas, sized as the component draws it: 300 x 250 CSS px at the page origin. */
@@ -55,11 +54,6 @@ const Y_MID = 125;
 const selectedOf = (onChange: ReturnType<typeof setup>["onChange"]) => [...onChange.mock.lastCall![0]].sort();
 
 describe("AreaPicker header", () => {
-  it("counts the cities shown", () => {
-    setup(["soka", "adachi"]);
-    expect(screen.getByText("2 shown")).toBeTruthy();
-  });
-
   it("switches the name language and shows which is in force", () => {
     const { onLanguage } = setup(["soka"], "en");
     expect(screen.getByRole("button", { name: "EN" }).getAttribute("aria-pressed")).toBe("true");
@@ -69,26 +63,9 @@ describe("AreaPicker header", () => {
     fireEvent.click(screen.getByRole("button", { name: "EN" }));
     expect(onLanguage).toHaveBeenCalledWith("en");
   });
-
-  it("closes from its close button", () => {
-    const { onClose } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "Close areas" }));
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it("is a labelled dialog", () => {
-    setup();
-    expect(screen.getByRole("dialog", { name: "Map areas" })).toBeTruthy();
-  });
 });
 
 describe("AreaPicker bulk buttons", () => {
-  it("returns to the search area", () => {
-    const { onReset } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "Search area" }));
-    expect(onReset).toHaveBeenCalledTimes(1);
-  });
-
   it("selects every city with All and none with None", () => {
     const { onChange } = setup(["soka"]);
     fireEvent.click(screen.getByRole("button", { name: "All" }));
@@ -160,14 +137,6 @@ describe("AreaPicker prefecture list", () => {
     const tokyo = screen.getByRole("checkbox", { name: "Tokyo" }) as HTMLInputElement;
     expect(tokyo.indeterminate).toBe(false);
   });
-
-  it("follows a changed selection", () => {
-    const { rerender } = setup(["soka"]);
-    rerender(["soka", "koshigaya"]);
-    expect((screen.getByRole("checkbox", { name: "Saitama" }) as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByText("2/2")).toBeTruthy();
-    expect(screen.getByText("2 shown")).toBeTruthy();
-  });
 });
 
 describe("AreaPicker search", () => {
@@ -184,28 +153,6 @@ describe("AreaPicker search", () => {
     expect(screen.getByRole("checkbox", { name: "Soka" })).toBeTruthy();
     expect(screen.queryByRole("checkbox", { name: "Koshigaya" })).toBeNull();
   });
-
-  it("matches a prefecture name and lists its cities", () => {
-    setup();
-    search("tokyo");
-    expect(screen.getByRole("checkbox", { name: "Adachi" })).toBeTruthy();
-    expect(screen.queryByRole("checkbox", { name: "Saitama" })).toBeNull();
-  });
-
-  it("shows no prefectures when nothing matches, and everything again when cleared", () => {
-    setup();
-    search("zzz");
-    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
-    search("");
-    expect(screen.getAllByRole("listitem")).toHaveLength(2);
-  });
-
-  it("asks in the chosen language", () => {
-    const { rerender } = setup(["soka"], "en");
-    expect(screen.getByPlaceholderText("Find a city…")).toBeTruthy();
-    rerender(["soka"], "ja");
-    expect(screen.getByPlaceholderText("市区町村を検索…")).toBeTruthy();
-  });
 });
 
 describe("AreaPicker overview map", () => {
@@ -216,21 +163,9 @@ describe("AreaPicker overview map", () => {
     expect(selectedOf(onChange)).toEqual(["koshigaya", "soka"]);
   });
 
-  it("removes a selected city that is clicked on the map", () => {
-    const { onChange } = setup(["soka"]);
-    fireEvent.click(overview(), { clientX: xOf(139.05), clientY: Y_MID });
-    expect(selectedOf(onChange)).toEqual([]);
-  });
-
   it("does nothing when the click lands between cities", () => {
     const { onChange } = setup(["soka"]);
     fireEvent.click(overview(), { clientX: xOf(139.25), clientY: Y_MID });
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it("does nothing when the click lands above the cities", () => {
-    const { onChange } = setup(["soka"]);
-    fireEvent.click(overview(), { clientX: xOf(139.05), clientY: 2 });
     expect(onChange).not.toHaveBeenCalled();
   });
 

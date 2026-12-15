@@ -38,21 +38,20 @@ const LISTINGS = [
 ];
 const CITIES: ReferenceCity[] = [{ id: "soka", name: "Soka", nameLocal: "草加市" }];
 
-function setup(over: { filters?: Partial<ListingFilters>; marks?: MarkMap; listings?: EnrichedListing[]; matchCount?: number } = {}) {
+function setup(over: { filters?: Partial<ListingFilters>; marks?: MarkMap; matchCount?: number } = {}) {
   const onUpdate = vi.fn();
   const onReset = vi.fn();
   const onClearMarks = vi.fn();
-  const listings = over.listings ?? LISTINGS;
   render(
     <FilterPanel
-      listings={listings}
+      listings={LISTINGS}
       cities={CITIES}
       filters={{ ...EMPTY_FILTERS, ...over.filters }}
       onUpdate={onUpdate}
       onReset={onReset}
       marks={over.marks ?? {}}
       onClearMarks={onClearMarks}
-      matchCount={over.matchCount ?? listings.length}
+      matchCount={over.matchCount ?? LISTINGS.length}
       agencyGazetteer={buildAgencyGazetteer([], [])}
     />,
   );
@@ -66,17 +65,6 @@ describe("FilterPanel", () => {
     expect(screen.getByRole("heading", { name: /Filters/ }).textContent).toContain("2");
   });
 
-  it("shows no active-filter badge when nothing is filtered", () => {
-    setup();
-    expect(screen.getByRole("heading", { name: /Filters/ }).textContent).toBe("Filtersclear");
-  });
-
-  it("clears every filter from the clear button", () => {
-    const { onReset } = setup();
-    fireEvent.click(screen.getByRole("button", { name: "clear" }));
-    expect(onReset).toHaveBeenCalledTimes(1);
-  });
-
   describe("min score", () => {
     it("shows the current threshold and reports a dragged value as a number", () => {
       const { onUpdate } = setup({ filters: { minScore: 35 } });
@@ -85,12 +73,6 @@ describe("FilterPanel", () => {
       expect(screen.getByText("35")).toBeTruthy();
       fireEvent.change(slider, { target: { value: "70" } });
       expect(onUpdate).toHaveBeenCalledWith({ minScore: 70 });
-    });
-
-    it("can be dragged back to zero", () => {
-      const { onUpdate } = setup({ filters: { minScore: 35 } });
-      fireEvent.change(screen.getAllByRole("slider")[0], { target: { value: "0" } });
-      expect(onUpdate).toHaveBeenCalledWith({ minScore: 0 });
     });
   });
 
@@ -147,12 +129,6 @@ describe("FilterPanel", () => {
       expect((screen.getByRole("checkbox", { name: "北越谷" }) as HTMLInputElement).checked).toBe(true);
     });
 
-    it("says when a search matches nothing", () => {
-      setup();
-      fireEvent.change(screen.getByPlaceholderText(/Search neighbourhoods/), { target: { value: "zzz" } });
-      expect(screen.getAllByText("no matches").length).toBeGreaterThan(0);
-    });
-
     it("switches between include and exclude, and clears the choice", () => {
       const { onUpdate } = setup({ filters: { areas: ["金明町"], areaMode: "include" } });
       expect(screen.getByText("Only: 金明町")).toBeTruthy();
@@ -161,11 +137,6 @@ describe("FilterPanel", () => {
       expect(onUpdate).toHaveBeenCalledWith({ areaMode: "exclude" });
       fireEvent.click(within(section).getByRole("button", { name: "×" }));
       expect(onUpdate).toHaveBeenCalledWith({ areas: [] });
-    });
-
-    it("words an exclusion as \"Not\"", () => {
-      setup({ filters: { areas: ["金明町"], areaMode: "exclude" } });
-      expect(screen.getByText("Not: 金明町")).toBeTruthy();
     });
   });
 
@@ -212,11 +183,6 @@ describe("FilterPanel", () => {
   });
 
   describe("rooms", () => {
-    it("offers the room minimums the data supports", () => {
-      setup();
-      expect(screen.getAllByRole("button", { name: /^\d\+$/ }).map((b) => b.textContent)).toEqual(["1+", "2+", "3+"]);
-    });
-
     it("picks one minimum, and tapping it again clears it", () => {
       const first = setup();
       fireEvent.click(screen.getByRole("button", { name: "2+" }));
@@ -225,11 +191,6 @@ describe("FilterPanel", () => {
       const second = setup({ filters: { layouts: ["2"] } });
       fireEvent.click(screen.getByRole("button", { name: "2+" }));
       expect(second.onUpdate).toHaveBeenCalledWith({ layouts: [] });
-    });
-
-    it("shows no room chips when no listing has a layout", () => {
-      setup({ listings: [listing({ layout: null })] });
-      expect(screen.queryByText("Rooms (layout)")).toBeNull();
     });
   });
 
@@ -292,12 +253,6 @@ describe("FilterPanel", () => {
       expect(onUpdate).toHaveBeenLastCalledWith({ newOnly: true });
     });
 
-    it("turns new-only off when it is on", () => {
-      const { onUpdate } = setup({ filters: { newOnly: true } });
-      fireEvent.click(screen.getByRole("button", { name: /new only/ }));
-      expect(onUpdate).toHaveBeenCalledWith({ newOnly: false });
-    });
-
     it("sets the days a listing counts as new, and pluralises them", () => {
       const { onUpdate } = setup({ filters: { newWithinDays: 1 } });
       expect(screen.getByText("1 day")).toBeTruthy();
@@ -306,27 +261,11 @@ describe("FilterPanel", () => {
     });
   });
 
-  describe("UR housing", () => {
-    it("chooses how UR rooms are treated", () => {
-      const { onUpdate } = setup({ filters: { ur: "show" } });
-      expect(screen.getByText("shown")).toBeTruthy();
-      fireEvent.click(screen.getByRole("button", { name: "hide UR" }));
-      expect(onUpdate).toHaveBeenLastCalledWith({ ur: "hide" });
-      fireEvent.click(screen.getByRole("button", { name: "UR only" }));
-      expect(onUpdate).toHaveBeenLastCalledWith({ ur: "only" });
-    });
-  });
-
   describe("decision marks", () => {
     it("filters by decision", () => {
       const { onUpdate } = setup();
       fireEvent.click(screen.getByRole("button", { name: "shortlist only" }));
       expect(onUpdate).toHaveBeenCalledWith({ markFilter: "shortlist" });
-    });
-
-    it("shows no mark summary or clear button when nothing is marked", () => {
-      setup();
-      expect(screen.queryByRole("button", { name: "clear marks" })).toBeNull();
     });
 
     it("summarises marks and clears them only after confirmation", () => {

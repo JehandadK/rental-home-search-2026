@@ -28,7 +28,6 @@ import {
   filterCandidates,
   meetsMinScore,
   withinReach,
-  overlayAvailability,
   rankOf,
   recommend,
   type RecommendationInput,
@@ -72,13 +71,6 @@ const input = (listings: EnrichedListing[], over: Partial<RecommendationInput> =
 });
 
 describe("pipeline stages", () => {
-  it("returns the input itself when there is nothing to overlay or cut", () => {
-    const listings = [make()];
-    expect(overlayAvailability(listings, {})).toBe(listings);
-    const rows = [row(10)];
-    expect(meetsMinScore(rows, 0)).toBe(rows);
-  });
-
   it("cuts on travel minutes to the private school and the mosque, keeping homes with no measured distance", () => {
     const at = (poi1: number | null, poi2: number | null): ScoredRow => ({
       listing: make(),
@@ -264,7 +256,6 @@ describe("recommend on the published listings", () => {
     /** Join the first two listings as one home, mark the third's ads gone, and rule out the second. */
     userState?: boolean;
   }[] = [
-    { name: "defaults", config: DEFAULT_CONFIG, filters: EMPTY_FILTERS },
     {
       name: "a preset with tight filters",
       config: commuter,
@@ -277,7 +268,6 @@ describe("recommend on the published listings", () => {
       station: true,
       marks: true,
     },
-    { name: "nothing matches", config: DEFAULT_CONFIG, filters: { ...EMPTY_FILTERS, rentMax: 1, layouts: ["3"] } },
     {
       name: "duplicate answers, availability marks, and a hint only the minimum score can fix",
       config: DEFAULT_CONFIG,

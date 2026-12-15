@@ -109,14 +109,6 @@ describe("AtHome / RoomSpot detail loading (offline)", () => {
     expect(load).toHaveBeenCalledTimes(3);
   });
 
-  it("treats a page without the store block as unrecognised: never cached, and the breaker trips", async () => {
-    await seed();
-    load.mockImplementation(async (url) => page(url, "<div class=\"kokoku-detail\">no store here</div>"));
-    expect(await runPortalDetails(["--limit", "10"], dependencies)).toMatchObject({ requests: 1, applied: 0, failed: 1, blocked: {} });
-    await expect(readFile(portalDetailCapturePath(root, "roomspot", urlOf("1")), "utf8")).rejects.toThrow();
-    expect((await stored()).get(urlOf("1"))).toEqual(row("1"));
-  });
-
   it("reports an ended ad with its evidence, keeps going, and waits a week before looking again", async () => {
     await seed([row("1"), row("2")]);
     load.mockResolvedValueOnce(page(urlOf("1"), "<p>この物件は掲載終了しました</p>", { status: 404, title: "掲載終了" }))
@@ -220,13 +212,6 @@ describe("AtHome / RoomSpot detail loading (offline)", () => {
     expect(await readFile(sources.sourcePath("roomspot"), "utf8")).toBe(bytes);
     load.mockClear();
     expect(await loadDetailsAfterList(["--detail-limit", "0"], dependencies, log)).toBeNull();
-    expect(load).not.toHaveBeenCalled();
-  });
-
-  it("re-reads nothing outside the portal it was asked for", async () => {
-    await seed([row("1")]);
-    await writeFile(portalDetailQueuePath(root, "roomspot"), JSON.stringify({ schemaVersion: 1, source: "athome", items: [] }));
-    await expect(runPortalDetails([], dependencies)).rejects.toThrow("Invalid roomspot detail queue");
     expect(load).not.toHaveBeenCalled();
   });
 

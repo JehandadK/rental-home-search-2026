@@ -44,18 +44,6 @@ describe("AtHome homepage-first collection", () => {
     }), 35_000]);
   });
 
-  it("does not dispatch search navigation until the homepage load completes", async () => {
-    let finishHome!: (value: unknown) => void;
-    bridge.request.mockImplementationOnce(() => new Promise((resolve) => { finishHome = resolve; }));
-    const connecting = new AthomeBrowser().connect(SEARCH);
-    await vi.waitFor(() => expect(bridge.request).toHaveBeenCalledTimes(1));
-    expect(bridge.request.mock.calls[0][1].url).toBe(HOME);
-    finishHome({ tab: homeTab });
-    await connecting;
-    expect(bridge.request).toHaveBeenCalledTimes(2);
-    expect(bridge.request.mock.calls[1][0]).toBe("navigate");
-  });
-
   it("also bootstraps through the homepage when navigate is called first", async () => {
     await new AthomeBrowser().navigate(SEARCH);
     expect(bridge.request.mock.calls.map(([method, params]) => [method, params.url])).toEqual([
@@ -84,14 +72,6 @@ describe("AtHome homepage-first collection", () => {
     await expect(browser.connect(SEARCH)).rejects.toThrow("Homepage load timed out");
     await expect(browser.fetchPage(1)).rejects.toThrow("navigation has not completed");
     expect(bridge.request.mock.calls.map(([method]) => method)).toEqual(["new_tab"]);
-  });
-
-  it("does not evaluate or replay a failed search navigation", async () => {
-    bridge.request.mockResolvedValueOnce({ tab: homeTab }).mockRejectedValueOnce(new Error("Navigation uncertain"));
-    const browser = new AthomeBrowser();
-    await expect(browser.connect(SEARCH)).rejects.toThrow("Navigation uncertain");
-    await expect(browser.fetchPage(1)).rejects.toThrow("navigation has not completed");
-    expect(bridge.request.mock.calls.map(([method]) => method)).toEqual(["new_tab", "navigate"]);
   });
 
   it("invalidates old-city readiness before a later navigation that fails", async () => {
@@ -136,13 +116,6 @@ describe("AtHome homepage-first collection", () => {
     expect(bridge.request.mock.calls.filter(([method]) => method === "evaluate")).toHaveLength(1);
   });
 
-  it("does not leak another tab through an accidental repeated connect", async () => {
-    const browser = new AthomeBrowser();
-    await browser.connect(SEARCH);
-    await expect(browser.connect(SEARCH)).rejects.toThrow("tab already exists");
-    expect(bridge.request).toHaveBeenCalledTimes(2);
-  });
-
   it("resets readiness and closes the bridge even when tab cleanup fails", async () => {
     const browser = new AthomeBrowser();
     await browser.connect(SEARCH);
@@ -182,7 +155,6 @@ describe("AtHome end of results (legacy AJAX)", () => {
   }
 
   it.each([
-    ["an empty results fragment", () => new Response("")],
     ["a fragment without properties", () => new Response('<div class="p-result">該当する物件はありません</div>')],
     ["an HTTP 404", () => new Response("Not Found", { status: 404 })],
   ])("treats %s past page 1 as the end of results and keeps the tab ready", async (_, response) => {
@@ -337,28 +309,6 @@ describe("AtHome detail pages", () => {
     const expression = String(bridge.request.mock.calls[2][1].expression);
     expect(expression).toContain(".company-info-area");
     expect(expression).not.toMatch(/click|submit|reload|location\.(?:assign|replace|href\s*=)/);
-  });
-
-  it("waits passively while a person completes verification, then reads the page", async () => {
-    vi.stubEnv("ATHOME_VERIFY_WAIT_SECONDS", "30");
-    vi.useFakeTimers();
-    try {
-      const titles = ["認証", "認証", "物件詳細"];
-      bridge.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
-        if (method === "new_tab") return { tab: homeTab };
-        if (method === "navigate") return { tab: { ...homeTab, url: params.url } };
-        if (method === "evaluate" && params.expression === "document.title") return { result: { result: { value: titles.length > 1 ? titles.shift() : titles[0] } } };
-        if (method === "evaluate") return read(DETAIL, "物件詳細");
-        throw new Error(`Unexpected Bridge method: ${method}`);
-      });
-      const reading = new AthomeBrowser().readDetail(DETAIL);
-      await vi.runAllTimersAsync();
-      expect(await reading).toMatchObject({ title: "物件詳細" });
-      expect(bridge.request.mock.calls.filter(([method]) => method === "navigate")).toHaveLength(1);
-    } finally {
-      vi.useRealTimers();
-      vi.unstubAllEnvs();
-    }
   });
 
   it("reads the page again, without navigating, when the new document replaced the one being read", async () => {

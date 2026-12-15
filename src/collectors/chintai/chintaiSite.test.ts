@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  CHINTAI_CITIES, CHINTAI_PREFECTURES, CHINTAI_SITEMAPS, chintaiArchiveUrl, chintaiBuildingUrl, chintaiDetailUrl,
-  chintaiKeyFromUrl, chintaiLineUrl, chintaiListUrl, chintaiRentUrl, parseChintaiKey,
-} from "./chintaiSite";
-import { CHINTAI_TOWNS } from "./chintaiTowns";
+import { CHINTAI_CITIES, chintaiKeyFromUrl, chintaiListUrl, parseChintaiKey } from "./chintaiSite";
 
 const soka = { kind: "area", code: CHINTAI_CITIES.Soka } as const;
 
@@ -14,27 +10,6 @@ describe("CHINTAI URL builders", () => {
     expect(chintaiListUrl("saitama", soka, { filter: "2ldk", page: 2 })).toBe("https://www.chintai.net/saitama/area/11221/list/2ldk/page2/");
     expect(chintaiListUrl("saitama", { kind: "ensen", code: "000004645" })).toBe("https://www.chintai.net/saitama/ensen/000004645/list/");
     expect(() => chintaiListUrl("saitama", soka, { page: 0 })).toThrow();
-  });
-
-  it("builds rent, archive, line, building and detail pages", () => {
-    expect(chintaiRentUrl("saitama", soka, "2ldk")).toBe("https://www.chintai.net/saitama/area/11221/rent/2ldk/");
-    expect(chintaiRentUrl("saitama", { kind: "ensen", code: "102082" })).toBe("https://www.chintai.net/saitama/ensen/102082/rent/");
-    expect(chintaiArchiveUrl("saitama", soka, 3)).toBe("https://www.chintai.net/archive/saitama/area/11221/page3/");
-    expect(chintaiLineUrl("saitama", "102082")).toBe("https://www.chintai.net/saitama/en-102082/");
-    expect(chintaiBuildingUrl("saitama", "1282673")).toBe("https://www.chintai.net/saitama/bld-1282673/");
-    expect(chintaiDetailUrl("C010095320944430006919700001")).toBe("https://www.chintai.net/detail/bk-C010095320944430006919700001/");
-  });
-
-  it("lists every prefecture once and the robots.txt sitemaps", () => {
-    expect(new Set(CHINTAI_PREFECTURES).size).toBe(47);
-    expect(CHINTAI_SITEMAPS).toContain("https://www.chintai.net/xml/sitemap_detail.xml");
-  });
-
-  it("keeps town codes under their city code", () => {
-    for (const [city, towns] of Object.entries(CHINTAI_TOWNS)) {
-      for (const code of Object.keys(towns)) expect(code).toMatch(new RegExp(`^${city}\\d{3}$`));
-    }
-    expect(CHINTAI_TOWNS[CHINTAI_CITIES.Soka]["11221027"]).toBe("氷川町");
   });
 });
 

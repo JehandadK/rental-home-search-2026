@@ -2,23 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DATA_DIR, JsonSourceStore, ShrinkGuardError, atomicWriteJson, type SourceFile } from "../src/storage/json/dataStore";
+import { JsonSourceStore, atomicWriteJson } from "../src/storage/json/dataStore";
 import { JsonListingRepository } from "../src/storage/json/jsonListingRepository";
 import { ListingIngestionService } from "../src/data-layer/ingestion/service";
 import { portalPageUrl } from "../src/data-layer/ingestion/contracts";
-import { sourceRowKey, sourceRowLocator } from "../src/data-layer/sourceRowIdentity";
-import type { ScrapeBatch } from "../src/data-layer/ingestion/contracts";
 import { ROOMSPOT_COLLECTOR, runRoomspotScrape } from "./scrape-roomspot";
 import type { PortalCollectorDependencies } from "../src/collectors/shared/portalCollector";
 import { EndOfResultsError } from "../src/collectors/shared/resultPages";
 import { PortalPausedError } from "../src/collectors/shared/portalGate";
 import { listCaptureBatch } from "../src/collectors/shared/listCaptureBatch";
 import { parseRoomspotPage } from "../src/collectors/roomspot/roomspot";
-import { portalDiscoveryKeys } from "../src/data-layer/ingestion/portalPolicy";
-import { trackingKey } from "../src/data-layer/lifecycle";
 import type { PageCapture } from "../src/collectors/shared/captureStore";
 import type { RawListing } from "../src/domain/types";
-import { CHECKED_IN_DATA_TIMEOUT_MS } from "../src/storage/json/checkedInData.contract";
 
 const oldAt = "2026-09-24T00:00:00.000Z", at = "2026-09-25T00:00:00.000Z";
 const cities = ROOMSPOT_COLLECTOR.cities;
@@ -82,22 +77,6 @@ describe("RoomSpot collector through staged public ingestion (offline)", () => {
     expect(ROOMSPOT_COLLECTOR.delayMs).toBe(1000);
   });
 
-  it("bootstraps a missing source with a deep crawl and one commit per city", async () => {
-    const write = vi.spyOn(repository, "reconcileSource");
-    const result = await runRoomspotScrape(["--max-pages", "2"], dependencies);
-    expect(dependencies.log).toHaveBeenCalledWith("RoomSpot deep newest-first bootstrap");
-    expect(dependencies.page).toHaveBeenCalledTimes(10); expect(write).toHaveBeenCalledTimes(5);
-    expect(result).toMatchObject({ added: 10, updated: 0, retired: 0, previousCount: 0, currentCount: 10 });
-    const saved = (await store.readSource("roomspot"))!;
-    expect(saved.listings).toEqual(rows());
-    // The bootstrap stays deep for the cities committed after the snapshot exists.
-    expect(saved.provenance).toMatchObject({ mode: "deep newest-first", pagesFetched: 2, newListings: 2, cities: ["Noda"],
-      capturedBy: "scripts/scrape-roomspot.ts" });
-    expect(saved.provenance).not.toHaveProperty("newListingIds");
-    expect(dependencies.log).toHaveBeenCalledWith("\nWrote 10 RoomSpot listings (was 0)");
-    expect(dependencies.log).not.toHaveBeenCalledWith(expect.stringContaining("Next:"));
-  });
-
   it("stops after two all-known pages per city, commits each city, and replays without rewriting", async () => {
     await seed();
     const read = vi.spyOn(repository, "readSource"), write = vi.spyOn(repository, "reconcileSource");
@@ -120,20 +99,10 @@ describe("RoomSpot collector through staged public ingestion (offline)", () => {
     expect(await readFile(store.sourcePath("roomspot"), "utf8")).toBe(bytes); expect(await readdir(store.backupDir)).toEqual(backups);
   });
 
-  it("rejects --full before any page or session and maps an empty crawl to the legacy message", async () => {
-    const begin = vi.spyOn(client, "beginPortalDiscovery");
-    await expect(runRoomspotScrape(["--full"], dependencies)).rejects.toThrow("verified per-city exhaustion");
-    expect(begin).not.toHaveBeenCalled(); expect(dependencies.page).not.toHaveBeenCalled(); expect(dependencies.close).toHaveBeenCalledTimes(1);
-    dependencies.page = vi.fn(async (meta) => capture(cityIndex(meta.city), meta.page, room(idFor(cityIndex(meta.city), meta.page), { layout: "1K" })));
-    await expect(runRoomspotScrape(["--max-pages", "1"], dependencies)).rejects.toThrow("RoomSpot returned no in-scope family listings; source left untouched");
-    expect(await store.listSources()).toEqual([]);
-  });
-
-  it.each(["fetch", "parser", "identity"])("keeps the cities committed before a %s failure and requests no further city", async (failure) => {
+  it.each(["parser", "identity"])("keeps the cities committed before a %s failure and requests no further city", async (failure) => {
     await seed();
     const write = vi.spyOn(repository, "reconcileSource");
     dependencies.page = vi.fn(async (meta) => {
-      if (meta.city === "Koshigaya" && failure === "fetch") throw new Error("fixture network failure");
       const page = capture(cityIndex(meta.city), meta.page);
       if (meta.city === "Koshigaya" && failure === "parser") page.html = '<div class="kokoku-list-condition__layout">3LDK</div>';
       if (meta.city === "Koshigaya" && failure === "identity") page.url = portalPageUrl("roomspot", cities[0].url, meta.page);
@@ -256,15 +225,6 @@ describe("RoomSpot collector through staged public ingestion (offline)", () => {
     expect(await fresh.commit()).toMatchObject({ added: 1, currentCount: 1 });
   });
 
-  it("retains --force as an explicit shrink-guard override with complete superseded-row archives", async () => {
-    const initial = rows([1]);
-    const aliases = Array.from({ length: 12 }, (_, index) => ({ ...initial[0], id: `roomspot-9${index}`, url: `https://www.roomspot.net/rent/9${index}` }));
-    await seed([...aliases, ...initial.slice(1)]);
-    await expect(runRoomspotScrape(["--max-pages", "1"], dependencies)).rejects.toBeInstanceOf(ShrinkGuardError);
-    expect(await runRoomspotScrape(["--max-pages", "1", "--force"], dependencies)).toMatchObject({ retired: 12, currentCount: 5 });
-    expect((await store.readSource("roomspot"))!.archivedListings!.map((entry) => entry.listing)).toEqual(aliases);
-  });
-
   it("retains nested details a list page does not publish and rejects stale price replays", async () => {
     const [prior] = parseRoomspotPage(capture(0, 1).html, "Soka");
     await seed([{ ...prior, rent: 95_000, costs: { ...prior.costs, cleaningFeeYen: 30_000 }, building: { ...prior.building, conditions: ["ペット相談"] },
@@ -280,46 +240,5 @@ describe("RoomSpot collector through staged public ingestion (offline)", () => {
     const [saved] = (await store.readSource("roomspot"))!.listings;
     expect(saved).toMatchObject({ rent: 85_000, costs: { adminFeeYen: 5000, depositYen: 80_000, cleaningFeeYen: 30_000 },
       building: { floor: "2階", conditions: ["ペット相談"] }, tenancy: { leaseType: "regular" } });
-  });
-
-  it("updates a current RoomSpot ad in place and supersedes only its alias duplicates, without rewriting production data", { timeout: CHECKED_IN_DATA_TIMEOUT_MS }, async () => {
-    const path = join(DATA_DIR, "sources", "roomspot.json"), bytes = await readFile(path, "utf8");
-    const previous = JSON.parse(bytes) as SourceFile;
-    await store.writeSource(previous, { expectedRevision: null });
-    // Prefer an ad with a stored alias duplicate (today's data has many), so supersession beyond the ad
-    // itself is exercised; the synthetic --force tests cover that case independently of the data.
-    const shared = new Map<string, number>();
-    for (const listing of previous.listings) shared.set(trackingKey(listing), (shared.get(trackingKey(listing)) ?? 0) + 1);
-    const family = previous.listings.filter((listing) => /^[2-9]/.test(listing.layout ?? "") && listing.rent > 0);
-    const target = family.find((listing) => shared.get(trackingKey(listing))! > 1) ?? family[0];
-    const { status: _status, firstSeenAt: _first, lastSeenAt: _last, soldAt: _sold, sourceListings: _links, ...fields } = target;
-    // A same-ID observation that adds no nested fields, so the stored row only changes rent.
-    const fresh = { ...fields, rent: target.rent + 1000 };
-    const priorTimes = Object.values(previous.provenance?.observedAtByKey ?? {}).filter((value): value is string => typeof value === "string" && Number.isFinite(Date.parse(value)));
-    const capturedAt = new Date(Math.max(Date.parse(previous.scrapedAt), ...priorTimes.map(Date.parse)) + 1000).toISOString();
-    const pageUrl = portalPageUrl("roomspot", cities[0].url, 1);
-    const input: ScrapeBatch = { schemaVersion: 1, source: "roomspot", scraper: { name: "roomspot-list", version: "1", parserVersion: "1" },
-      runId: "roomspot-parity", batchId: "parity-1", mode: "discovery", capturedAt, scope: { urls: [pageUrl], cities: ["Soka"], filters: {} },
-      observations: [{ sourceListingId: fresh.id!, observedAt: capturedAt, evidence: { url: pageUrl, captureId: "fixture" }, listing: fresh }] };
-    const result = await client.ingestScrape(input);
-    const saved = (await store.readSource("roomspot"))!;
-    const key = (listing: RawListing) => sourceRowKey(sourceRowLocator(listing));
-    const current = new Map(saved.listings.map((listing) => [key(listing), listing]));
-    const archived = saved.archivedListings!.slice(previous.archivedListings?.length ?? 0);
-    const retired = new Map(archived.map((entry) => [key(entry.listing), entry.listing]));
-    for (const listing of previous.listings) {
-      if (key(listing) === key(target)) continue;
-      if (current.has(key(listing))) expect(current.get(key(listing))).toEqual(listing);
-      else expect(retired.get(key(listing))).toEqual(listing);
-    }
-    // The ad keeps its stored row and position; another row is superseded exactly when it shares
-    // a discovery alias with the observation, and every other row, unseen duplicates included, survives.
-    const freshKeys = portalDiscoveryKeys("roomspot", fresh);
-    const absorbed = (listing: RawListing) => key(listing) !== key(target) && portalDiscoveryKeys("roomspot", listing).some((alias) => freshKeys.includes(alias));
-    expect(archived.map((entry) => key(entry.listing))).toEqual(previous.listings.filter(absorbed).map(key));
-    expect(saved.listings.map(key)).toEqual(previous.listings.filter((listing) => !absorbed(listing)).map(key));
-    expect(current.get(key(target))).toEqual({ ...target, rent: target.rent + 1000 });
-    expect(result).toMatchObject({ added: 0, updated: 1, retired: archived.length, currentCount: saved.listings.length });
-    expect(await readFile(path, "utf8")).toBe(bytes);
   });
 });

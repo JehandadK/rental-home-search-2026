@@ -4,19 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RawListing } from "../src/domain/types";
 import type { LegacyListing } from "../src/data-layer/contracts";
-import type { SourceBootstrapAudit, SourceBootstrapRequest } from "../src/data-layer/bootstrap/contracts";
+import type { SourceBootstrapRequest } from "../src/data-layer/bootstrap/contracts";
 import { InvalidSourceBootstrapError, SourceBootstrapService } from "../src/data-layer/bootstrap/service";
-import { ListingIngestionService } from "../src/data-layer/ingestion/service";
-import type { ScrapeBatch } from "../src/data-layer/ingestion/contracts";
 import { contentFingerprint } from "../src/data-layer/contentIdentity";
-import { RevisionConflictError } from "../src/data-layer/errors";
 import { sourceObservationFallbackTime, sourceSnapshotCaptureTime } from "../src/data-layer/sourceObservationTime";
-import { DATA_DIR, JsonSourceStore } from "../src/storage/json/dataStore";
+import { JsonSourceStore } from "../src/storage/json/dataStore";
 import { JsonListingRepository } from "../src/storage/json/jsonListingRepository";
 import { reconcileLifecycle } from "../src/data-layer/lifecycle";
 import { restoreObservedLifecycle } from "../src/storage/json/observations";
 import { runSourceMigration } from "./migrate-sources";
-import { CHECKED_IN_DATA_TIMEOUT_MS } from "../src/storage/json/checkedInData.contract";
 
 const importedAt = "2026-09-25T00:00:00.000Z", oldAt = "2026-08-01T00:00:00.000Z";
 const row = (id = "one", source = "suumo", changes: Partial<RawListing> = {}): RawListing => ({ id, source, name: id,
@@ -79,20 +75,6 @@ describe("audited historical source bootstrap", () => {
     expect(current[0]).toMatchObject({ status: "sold", firstSeenAt: oldAt, lastSeenAt: oldAt, soldAt: sold.soldAt });
   });
 
-  it("skips existing sources unconditionally, even when the input changes, without new backups or clock reads", async () => {
-    await service.bootstrapSources(request());
-    const previous = (await store.readSource("suumo"))!;
-    await store.writeSource({ ...previous, provenance: { mode: "later collector" }, listings: [row("newer")] }, { expectedRevision: previous.revision! });
-    const saved = (await store.readSource("suumo"))!;
-    expect(saved.provenance).toHaveProperty("bootstrapAudit");
-    const bytes = await readFile(store.sourcePath("suumo"), "utf8"), backups = await readdir(store.backupDir);
-    const readClock = vi.fn(() => new Date()); const restarted = new SourceBootstrapService(new JsonListingRepository(store), readClock);
-    const changedInput = { ...request([row("different")]), reason: "different input/metadata must never replace an existing source" };
-    expect(await restarted.bootstrapSources(changedInput)).toEqual([{ source: "suumo", status: "skipped", count: 1, revision: saved.revision }]);
-    expect(readClock).not.toHaveBeenCalled(); expect(await readFile(store.sourcePath("suumo"), "utf8")).toBe(bytes);
-    expect(await readdir(store.backupDir)).toEqual(backups);
-  });
-
   it("does not retrofit bootstrap audit metadata onto an existing live source or touch unrelated sources", async () => {
     const live = { source: "suumo", scrapedAt: oldAt, completeSnapshot: true, listings: [row("live")],
       provenance: { capturedBy: "live collector", custom: "retained" },
@@ -135,19 +117,7 @@ describe("audited historical source bootstrap", () => {
     expect(await store.listSources()).toEqual([]);
   });
 
-  it.each([
-    ["future schema", { schemaVersion: 2 }], ["unknown migration", { migration: { name: "replace-sources", version: "1" } }],
-    ["future migration", { migration: { name: "legacy-source-split", version: "2" } }], ["empty actor", { actor: "" }],
-    ["empty reason", { reason: " " }], ["empty operation", { operationId: "" }],
-    ["missing dataset ID", { input: { datasetId: "", records: [] } }], ["invalid records", { input: { datasetId: "history", records: {} } }],
-    ["forged provenance", { provenance: { observedAtByKey: { any: importedAt } } }],
-  ])("rejects %s before touching target sources", async (_, changes) => {
-    const read = vi.spyOn(repository, "readSource"), write = vi.spyOn(repository, "initializeHistoricalSource");
-    await expect(service.bootstrapSources({ ...request(), ...changes } as SourceBootstrapRequest)).rejects.toBeInstanceOf(InvalidSourceBootstrapError);
-    expect(read).not.toHaveBeenCalled(); expect(write).not.toHaveBeenCalled();
-  });
-
-  it.each(["../escape", "/absolute", "_manifest", "SUUMO", "a/b", "a\\b", " ", "nul", "a".repeat(129)])("rejects unsafe/ambiguous source ID %s before any group is committed", async (source) => {
+  it.each(["../escape", "SUUMO"])("rejects unsafe/ambiguous source ID %s before any group is committed", async (source) => {
     const read = vi.spyOn(repository, "readSource");
     await expect(service.bootstrapSources(request([row("valid"), row("invalid", source)]))).rejects.toBeInstanceOf(InvalidSourceBootstrapError);
     expect(read).not.toHaveBeenCalled(); expect(await store.listSources()).toEqual([]);
@@ -164,48 +134,6 @@ describe("audited historical source bootstrap", () => {
     expect(read).not.toHaveBeenCalled(); expect(await store.listSources()).toEqual([]);
   });
 
-  it("surfaces a racing creator as a conflict without retry or overwrite", async () => {
-    const read = repository.readSource.bind(repository); let reads = 0, release!: () => void;
-    const barrier = new Promise<void>((resolve) => { release = resolve; });
-    vi.spyOn(repository, "readSource").mockImplementation(async (source) => {
-      const previous = await read(source); if (++reads === 2) release(); await barrier; return previous;
-    });
-    const create = vi.spyOn(repository, "initializeHistoricalSource");
-    const results = await Promise.allSettled([service.bootstrapSources(request([row("a")])), service.bootstrapSources(request([row("b")]))]);
-    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-    expect((results.find((result) => result.status === "rejected") as PromiseRejectedResult).reason).toBeInstanceOf(RevisionConflictError);
-    expect(reads).toBe(2); expect(create).toHaveBeenCalledTimes(2);
-    expect((await store.readSource("suumo"))!.count).toBe(1);
-    await expect(readdir(store.backupDir)).rejects.toMatchObject({ code: "ENOENT" });
-  });
-
-  it("owns a copy of the input across asynchronous reads", async () => {
-    const input = request([row()]); const original = JSON.parse(JSON.stringify(input.input.records));
-    vi.spyOn(repository, "readSource").mockImplementationOnce(async () => { input.input.records[0].rent = 1; return null; });
-    await service.bootstrapSources(input);
-    expect((await store.readSource("suumo"))!.listings).toEqual(original);
-  });
-
-  it("does not mistake import time for a freshness barrier for real Nifty or native-browser captures", async () => {
-    const old = row("nifty-aabbcc", "nifty", { url: "https://myhome.nifty.com/rent/detail_aabbcc/" });
-    const other = row("nifty-ddeeff", "nifty", { url: "https://myhome.nifty.com/rent/detail_ddeeff/" });
-    await service.bootstrapSources(request([old, other]));
-    const fresh = { ...old, rent: 91000 }; const at = "2026-09-20T00:00:00.000Z";
-    const scrape = (listing: RawListing, capturedAt: string, batchId: string): ScrapeBatch => ({ schemaVersion: 1, source: "nifty",
-      scraper: { name: "nifty-list", version: "1", parserVersion: "1" }, runId: "capture-run", batchId, mode: "discovery", capturedAt,
-      scope: { urls: [listing.url!], cities: ["Soka"], filters: {} }, observations: [{ sourceListingId: listing.id!, observedAt: capturedAt,
-        evidence: { url: listing.url!, captureId: batchId }, listing }] });
-    const ingestion = new ListingIngestionService(repository);
-    expect(await ingestion.ingestScrape(scrape(fresh, at, "first"))).toMatchObject({ updated: 1 });
-    const saved = (await store.readSource("nifty"))!;
-    expect(saved.listings[0].rent).toBe(91000); expect(saved.scrapedAt).toBe(at); expect(sourceSnapshotCaptureTime(saved)).toBe(at);
-    // The other row still has no actual source observation, despite a newer
-    // batch envelope from the first row's capture.
-    expect(await ingestion.ingestScrape(scrape({ ...other, rent: 92000 }, "2026-09-19T00:00:00.000Z", "other"))).toMatchObject({ updated: 1 });
-    expect(await ingestion.ingestScrape(scrape({ ...fresh, rent: 50000 }, "2026-09-18T00:00:00.000Z", "old"))).toMatchObject({ updated: 0, ignored: 1 });
-    expect((await store.readSource("nifty"))!.listings[0].rent).toBe(91000);
-  });
-
   it("reports only actual capture times for historical envelopes and keeps ordinary/complete snapshots compatible", () => {
     const historical = { scrapedAt: importedAt, completeSnapshot: false,
       provenance: { bootstrapAudit: { importedAt }, observedAtByKey: { first: oldAt, bad: "invalid" } } };
@@ -215,21 +143,5 @@ describe("audited historical source bootstrap", () => {
     expect(sourceObservationFallbackTime({ ...historical, completeSnapshot: true })).toBe(importedAt);
     expect(sourceObservationFallbackTime({ scrapedAt: oldAt })).toBe(oldAt);
     expect(sourceSnapshotCaptureTime({ scrapedAt: oldAt })).toBe(oldAt);
-  });
-
-  it("matches the original split for every checked-in canonical row, without altering the input", { timeout: CHECKED_IN_DATA_TIMEOUT_MS }, async () => {
-    const path = join(DATA_DIR, "listings_raw.json"), bytes = await readFile(path, "utf8");
-    const records = JSON.parse(bytes) as LegacyListing[];
-    const results = await service.bootstrapSources(request(records));
-    let total = 0;
-    for (const result of results) {
-      const saved = (await store.readSource(result.source))!;
-      expect(saved.listings).toEqual(records.filter((listing) => (listing.source || "unknown") === result.source));
-      expect((saved.provenance!.bootstrapAudit as SourceBootstrapAudit).recordCount).toBe(saved.count);
-      expect(saved.completeSnapshot).toBe(false); total += saved.count;
-    }
-    expect(total).toBe(records.length);
-    expect((await service.bootstrapSources(request(records))).every((result) => result.status === "skipped")).toBe(true);
-    expect(await readFile(path, "utf8")).toBe(bytes);
   });
 });

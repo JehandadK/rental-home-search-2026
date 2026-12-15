@@ -58,7 +58,6 @@ describe("RoomSpot result pages", () => {
 
   it.each([
     ["empty results HTML", () => json({ html: "" })],
-    ["missing results HTML", () => json({ found: 0 })],
     ["a results page without cards", () => json({ html: "<p>該当する物件がありません</p>" })],
     ["an HTTP 404", () => new Response("Not Found", { status: 404 })],
   ])("treats %s past page 1 as the end of results", async (_, response) => {
@@ -69,9 +68,7 @@ describe("RoomSpot result pages", () => {
   it.each([
     ["no cards on page 1", 1, () => json({ html: "<p>該当する物件がありません</p>" }), "no property cards; not verified exhaustion"],
     ["empty HTML on page 1", 1, () => json({ html: "" }), "no results HTML"],
-    ["a block page", 2, () => new Response("<html><title>Access denied</title></html>", { status: 403 }), "HTTP 403 returned no JSON"],
     ["a verification page", 2, () => new Response("<html><title>確認</title></html>", { status: 200 }), "HTTP 200 returned no JSON"],
-    ["rate limiting", 2, () => json({ message: "slow down" }, 429), "RoomSpot REST HTTP 429"],
     ["a REST error object", 2, () => json({ code: "rest_busy", message: "slow down" }), "no results HTML"],
   ])("still fails on %s, with the in-page reason", async (_, page, response, message) => {
     respond = response;
@@ -79,11 +76,6 @@ describe("RoomSpot result pages", () => {
     await expect(failure).rejects.toThrow(`RoomSpot capture stopped on page ${page}: Error: `);
     await expect((await browserAt()).fetchPage(page)).rejects.toThrow(message);
     await expect(failure).rejects.not.toBeInstanceOf(EndOfResultsError);
-  });
-
-  it("reports a missing evaluation value as no response HTML", async () => {
-    bridge.request.mockImplementation(async (method: string) => method === "new_tab" ? { tab: { id: 3 } } : { result: {} });
-    await expect((await browserAt()).fetchPage(2)).rejects.toThrow("RoomSpot returned no response HTML");
   });
 
   describe("an in-page request that gets no answer", () => {

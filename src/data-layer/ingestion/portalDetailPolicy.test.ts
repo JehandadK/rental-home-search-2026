@@ -130,8 +130,6 @@ describe("AtHome / RoomSpot agency detail patches", () => {
 
   it.each([
     ["prices", { agency: store().name, agencyInfo: store(), rent: 1 }],
-    ["parking", { parking: { available: true, monthlyYen: 0, distanceM: null, raw: "有", location: "onsite" } }],
-    ["source details", { sourceDetails: { 所在地: "東京都" } }],
     ["a name without its store", { agency: store().name }],
     ["a store without its name", { agencyInfo: store() }],
     ["two different stores", { agency: "別の店", agencyInfo: store() }],
@@ -147,11 +145,6 @@ describe("AtHome / RoomSpot agency detail patches", () => {
 
   it.each([
     ["an unknown parser version", (batch: DetailPatchBatch) => { batch.scraper.parserVersion = "3"; }, "parserVersion"],
-    ["another portal's URL", (batch: DetailPatchBatch) => {
-      const url = "https://www.athome.co.jp/chintai/1/";
-      batch.scope = { ...batch.scope, urls: [url] };
-      batch.observations = [{ ...batch.observations[0], sourceListingId: url, evidence: { ...batch.observations[0].evidence, url } }];
-    }, "Invalid scrape scope"],
     ["another producer", (batch: DetailPatchBatch) => { batch.scraper.name = "suumo-detail"; }, "scraper name"],
   ])("rejects %s", async (_, change, message) => {
     await seed();

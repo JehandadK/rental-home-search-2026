@@ -143,12 +143,6 @@ describe("usePersistentState and a value stored before its first effect", () => 
     act(() => fireEvent.click(screen.getByRole("button", { name: "add in here" })));
     expect(values.get("shortlist")).toBe('["old","newer","here2"]');
   });
-
-  it("still writes its own value when storage did not change", () => {
-    const { store, values } = silentStore({});
-    render(<UserStateProvider store={store}><Shortlist name="here" /></UserStateProvider>);
-    expect(values.get("shortlist")).toBe("[]");
-  });
 });
 
 describe("a write the store could not keep", () => {

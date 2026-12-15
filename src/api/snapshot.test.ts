@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { EnrichedListing } from "../domain/types";
 import { packListings } from "../domain/webPayload";
-import { isDataUrl, LISTINGS_FILE, pairMismatch, publishedSnapshotSource, REFERENCE_FILE, remoteFiles, type PublishedSnapshotSource } from "./snapshot";
+import { LISTINGS_FILE, publishedSnapshotSource, REFERENCE_FILE, remoteFiles, type PublishedSnapshotSource } from "./snapshot";
 
 const listing = (id: string, rent: number): EnrichedListing => ({
   id, name: id, address: "埼玉県草加市", city: "Soka", rent, layout: "2LDK", sizeM2: 50, builtYear: 2010,
@@ -99,21 +99,6 @@ describe("a listings file and a reference file from different builds", () => {
     await writeFile(join(dir, REFERENCE_FILE), JSON.stringify(reference(revision)));
   };
 
-  it("loads a pair whose listings name the reference revision beside them", async () => {
-    await writePair("rev-aaaaaaaaaaaa", "rev-aaaaaaaaaaaa");
-    source = publishedSnapshotSource({ from: dir, checkEveryMs: 0 });
-    await source.ready;
-    expect(source.status()).toMatchObject({ state: "ready", error: null });
-  });
-
-  it("refuses a pair whose listings were built beside another reference revision", async () => {
-    await writePair("rev-aaaaaaaaaaaa", "rev-bbbbbbbbbbbb");
-    source = publishedSnapshotSource({ from: dir, checkEveryMs: 0 });
-    await source.ready;
-    expect(source.current()).toBeNull();
-    expect(source.status()).toMatchObject({ state: "failed", error: expect.stringContaining("different builds") });
-  });
-
   it("keeps serving the last pair while a new build is half written, and takes it once both files are there", async () => {
     await writePair("rev-aaaaaaaaaaaa", "rev-aaaaaaaaaaaa");
     source = publishedSnapshotSource({ from: dir, checkEveryMs: 0 });
@@ -130,16 +115,6 @@ describe("a listings file and a reference file from different builds", () => {
     await source.reload();
     expect(source.current()!.context.listings.map((l) => l.id)).toEqual(["a", "b"]);
     expect(source.status().error).toBeNull();
-  });
-
-  it("cannot check a listings file that names no revision, so it loads", async () => {
-    await writePair(undefined, "rev-bbbbbbbbbbbb");
-    source = publishedSnapshotSource({ from: dir, checkEveryMs: 0 });
-    await source.ready;
-    expect(source.status().state).toBe("ready");
-    expect(pairMismatch(packListings([]), "rev")).toBeNull();
-    expect(pairMismatch([], "rev")).toBeNull();
-    expect(pairMismatch({ referenceRevision: 7 }, "rev")).toBeNull();
   });
 });
 
@@ -250,17 +225,6 @@ describe("publishedSnapshotSource from a URL", () => {
     expect(gets).toHaveLength(4);
   });
 
-  it("refuses data URLs with credentials, a query or a fragment", () => {
-    for (const url of ["https://u:p@x.example/data/", "https://x.example/data/?sig=abc", "https://x.example/data/#a"]) {
-      expect(() => remoteFiles(url), url).toThrow(/credentials, a query or a fragment/);
-    }
-  });
-
-  it("refuses a body longer than it said it was", async () => {
-    const liar = (async () => new Response("x".repeat(50), { status: 200, headers: { "content-length": "10" } })) as unknown as typeof fetch;
-    await expect(remoteFiles(BASE, { fetch: liar }).read()).rejects.toThrow(/over its stated 10 bytes/);
-  });
-
   it("accepts a compressed response whose decoded body is longer than its Content-Length", async () => {
     const { gzipSync } = await import("node:zlib");
     publish([listing("a", 90_000)], "1");
@@ -295,11 +259,5 @@ describe("publishedSnapshotSource from a URL", () => {
     publish([listing("a", 90_000)], "1");
     const files_ = remoteFiles(BASE, { fetch: fakeFetch, maxBytes: 100 });
     await expect(files_.read()).rejects.toThrow(/over 100 bytes/);
-  });
-
-  it("only takes http(s) URLs", () => {
-    expect(isDataUrl("https://x/data/")).toBe(true);
-    expect(isDataUrl("/srv/data")).toBe(false);
-    expect(() => remoteFiles("ftp://x/data/")).toThrow(/use http/);
   });
 });

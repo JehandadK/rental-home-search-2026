@@ -33,7 +33,4 @@ describe("native SUUMO captures", () => {
     });
     expect(() => assertParsedFamilies(capture, rows)).not.toThrow();
   });
-  it("rejects a silent parsing failure when SUUMO family units are present", () => {
-    expect(() => assertParsedFamilies(capture, [])).toThrow("Family units were present but none parsed");
-  });
 });

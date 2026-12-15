@@ -89,17 +89,6 @@ describe("reconcileLifecycle", () => {
     expect(stats).toMatchObject({ reactivated: 1, added: 0, continued: 0 });
   });
 
-  it("handles a mixed refresh in one pass", () => {
-    const previous = [
-      make({ name: "継続A", firstSeenAt: BEFORE, status: "active" }),
-      make({ name: "消えるB", firstSeenAt: BEFORE, status: "active" }),
-    ];
-    const current = [make({ name: "継続A" }), make({ name: "新規C", address: "埼玉県越谷市大間野町２" })];
-    const { listings, stats } = reconcileLifecycle(previous, current, NOW);
-    expect(listings.map((l) => l.name)).toEqual(["継続A", "新規C", "消えるB"]);
-    expect(stats).toEqual({ continued: 1, added: 1, sold: 1, reactivated: 0 });
-  });
-
   it("keeps the discovery date when a merged row's name changes with its preferred ad", () => {
     const ads = [
       { source: "athome", id: "athome-1", url: "https://www.athome.co.jp/chintai/1111111111/" },

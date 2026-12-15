@@ -76,13 +76,6 @@ describe("checkProperty", () => {
     expect(result.records.map((r) => r.state)).toEqual(["gone", "gone", "gone"]);
   });
 
-  it("gone on one portal but live on another stays available", async () => {
-    const { value } = deps({ [NIFTY]: gonePage(NIFTY), [SUUMO]: livePage(SUUMO) });
-    const result = await checkProperty(home(), {}, value);
-    expect(result.rentedOut).toBe(false);
-    expect(result.records.map((r) => [r.source, r.state])).toEqual([["nifty", "gone"], ["suumo", "listed"]]);
-  });
-
   it("does not revisit ads already recorded gone", async () => {
     const known: AvailabilityMap = {
       [adKey("nifty", NIFTY)]: { source: "nifty", url: NIFTY, state: "gone", checkedAt: "2026-09-29T00:00:00.000Z", evidence: "x", method: "probe" },

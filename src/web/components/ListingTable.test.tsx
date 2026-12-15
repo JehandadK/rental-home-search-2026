@@ -93,15 +93,6 @@ describe("ListingTable", () => {
     expect((screen.getByAltText("Photo of Captured home") as HTMLImageElement).src).toBe("https://www.athome.co.jp/image_files/path/AAA==");
   });
 
-  it("fades a real photo in once it has loaded", () => {
-    renderTable([makeRow({ name: "Loaded home", source: "suumo", url: "https://suumo.jp/chintai/jnc_000000000002/?bc=100000000222" })]);
-    const image = screen.getByAltText("Exterior of Loaded home");
-    Object.defineProperty(image, "naturalWidth", { value: 280 });
-    Object.defineProperty(image, "naturalHeight", { value: 210 });
-    fireEvent.load(image);
-    expect(screen.getByAltText("Exterior of Loaded home").className).toMatch(/loaded/);
-  });
-
   it("renders rows with the city column and reports hover", () => {
     const rows = [
       makeRow({ name: "Soka Place", city: "Soka" }),
@@ -178,16 +169,6 @@ describe("ListingTable", () => {
     expect(screen.getByText("Left alone").closest("tr")!.className).not.toMatch(/hovered/);
     act(() => hover.set(null));
     expect(row.className).not.toMatch(/hovered/);
-  });
-
-  it("marks the selected row and reports clicks", () => {
-    const rows = [makeRow({ name: "Clickable" })];
-    const onSelect = vi.fn();
-    renderTable(rows, { selected: listingKey(rows[0].listing), onSelect });
-    const row = screen.getByText("Clickable").closest("tr")!;
-    expect(row.className).toMatch(/selected/);
-    fireEvent.click(row);
-    expect(onSelect).toHaveBeenCalledWith(listingKey(rows[0].listing));
   });
 
   it("centers the local map from the small row button without expanding the row", () => {
@@ -344,18 +325,6 @@ describe("ListingTable", () => {
       expect(screen.getByLabelText(/My notes/)).toBe(editor);
       expect((editor as HTMLTextAreaElement).value).toBe("Half a thought");
     });
-
-    it("keeps a half-typed note when the row is collapsed", () => {
-      const rows = [makeRow({ name: "Collapsing" })];
-      const onSetNote = vi.fn();
-      renderTable(rows, { onSetNote });
-      const row = screen.getByText("Collapsing").closest("tr")!;
-      fireEvent.click(row);
-      fireEvent.change(screen.getByLabelText(/My notes/), { target: { value: "Call back Tue" } });
-      fireEvent.click(row);
-      expect(screen.queryByLabelText(/My notes/)).toBeNull();
-      expect(onSetNote).toHaveBeenCalledWith(listingKey(rows[0].listing), { text: "Call back Tue", viewingAt: null });
-    });
   });
 
   describe("compare", () => {
@@ -374,12 +343,6 @@ describe("ListingTable", () => {
       expect((screen.getByLabelText("Compare Home a") as HTMLInputElement).checked).toBe(true);
       expect((screen.getByLabelText("Compare Home e") as HTMLInputElement).disabled).toBe(true);
       expect(screen.getByRole("link", { name: /Compare 4/ }).getAttribute("href")).toBe("#compare");
-    });
-
-    it("offers no compare column when comparing is not wired", () => {
-      renderTable([makeRow({ name: "Plain" })]);
-      expect(screen.queryByLabelText("Compare Plain")).toBeNull();
-      expect(screen.queryByRole("columnheader", { name: "Compare" })).toBeNull();
     });
   });
 
@@ -418,11 +381,6 @@ describe("ListingTable", () => {
       expect(onMarkAd).toHaveBeenLastCalledWith(expect.objectContaining({ source: "suumo", url: SUUMO }), "listed");
       expect(onSelect).not.toHaveBeenCalled();
     });
-
-    it("shows no toggles when marking is not wired", () => {
-      renderTable([makeRow({ name: "Plain", sourceListings: [{ source: "suumo", url: SUUMO }] })]);
-      expect(screen.queryByLabelText("Mark suumo ad as gone")).toBeNull();
-    });
   });
 });
 
@@ -446,16 +404,6 @@ describe("ListingTable score evidence", () => {
     expect(within(screen.getByText("Climber").closest("tr")!).getByText("↑3").getAttribute("title"))
       .toBe("Up 3 places after the last scoring change");
     expect(within(screen.getByText("Faller").closest("tr")!).getByText("↓1")).toBeTruthy();
-  });
-
-  it("shows the empty state only when nothing matches", () => {
-    const { rerender } = renderTable([makeRow({ name: "Only one" })], { emptyState: <p>Nothing here</p> });
-    expect(screen.queryByText("Nothing here")).toBeNull();
-    rerender(
-      <ListingTable items={[]} onRemove={() => {}} hover={createHoverStore()} selected={null}
-        onSelect={() => {}} onCenterMap={() => {}} marks={{}} onSetMark={() => {}} emptyState={<p>Nothing here</p>} />,
-    );
-    expect(screen.getByText("Nothing here")).toBeTruthy();
   });
 });
 

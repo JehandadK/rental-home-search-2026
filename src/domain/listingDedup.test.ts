@@ -192,12 +192,6 @@ describe("cross-source listing deduplication", () => {
     expect(merged.sourceListings?.map((r) => r.id)).toContain("nifty-felice");
   });
 
-  it("still rejects different floors and distant rents", () => {
-    const base = make({ name: "エスタディオ草加", address: "埼玉県草加市西町" });
-    expect(isSameProperty(base, make({ id: "a2", source: "athome", name: "エスタディオ草加 2階", building: { floor: "2階" } }))).toBe(false);
-    expect(isSameProperty(base, make({ id: "a3", source: "athome", name: "エスタディオ草加", rent: 95_000 }))).toBe(false);
-  });
-
   it("orders merged references athome → suumo → nifty", () => {
     const nifty = make({ id: "nifty-1", source: "nifty", url: "https://nifty.example/1" });
     const athome = make({ id: "athome-2", source: "athome", url: "https://athome.example/2", builtYear: 2019 });

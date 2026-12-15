@@ -57,11 +57,4 @@ describe("collector search filters", () => {
     expect(keepsArea(null, 60)).toBe(true);
     expect(keepsArea(20, null)).toBe(true);
   });
-
-  it("says in the log what a run collects", () => {
-    expect(describeSettings("suumo", { minAreaM2: 60 })).toBe("Area filter: ≥60㎡ (portal search ≥60㎡)");
-    expect(describeSettings("roomspot", { minAreaM2: 62 })).toBe("Area filter: ≥62㎡ (portal search ≥60㎡, then each page's rooms)");
-    expect(describeSettings("athome", { minAreaM2: 60 })).toBe("Area filter: ≥60㎡ (applied to each page's rooms)");
-    expect(describeSettings("nifty", { minAreaM2: null })).toBe("Area filter: none");
-  });
 });

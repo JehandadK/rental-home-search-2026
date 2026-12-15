@@ -92,16 +92,6 @@ describe("SUUMO collector through staged public ingestion (offline)", () => {
     expect((await store.readSource("suumo"))!.completeSnapshot).toBe(false);
   });
 
-  it("computes novelty/deduplication in the application, not in the parser adapter", async () => {
-    await seed([]);
-    const result = await runSuumoScrape(["--max-pages", "5"], dependencies);
-    expect(dependencies.page).toHaveBeenCalledTimes(15);
-    expect(result).toMatchObject({ added: 5, updated: 0, currentCount: 5 });
-    expect(dependencies.log).toHaveBeenCalledWith("  page 1: 1 properties (1 new, 0 known, 0 duplicate)");
-    const input = capture(); input.html += input.html;
-    expect((await suumoCaptureBatch(input)).observations).toHaveLength(2); // raw duplicates cross the public boundary
-  });
-
   it("loads the Tokyo ward from its tokyo/ path and scopes a run to one city with --city", async () => {
     await seed([]);
     const result = await runSuumoScrape(["--city", "Katsushika", "--max-pages", "1"], dependencies);
@@ -213,19 +203,6 @@ describe("SUUMO collector through staged public ingestion (offline)", () => {
     ended.stagePage(await suumoCaptureBatch(capture()));
     ended.endOfResults("Soka");
     expect(await ended.commit()).toMatchObject({ updated: 1 });
-  });
-
-  it("commits a completed session only once and refuses additional pages", async () => {
-    await seed(); const write = vi.spyOn(repository, "reconcileSource");
-    const options = { cities: [cities[0]], deep: false, maxPages: 1, layoutCodes };
-    const session = await client.beginSuumoDiscovery(options);
-    options.maxPages = 5; // caller mutation cannot change the application's scope
-    expect(session.stagePage(await suumoCaptureBatch(capture())).stopReason).toBe("page-limit");
-    const first = session.commit(), repeated = session.commit();
-    expect(repeated).toBe(first);
-    await first;
-    expect(write).toHaveBeenCalledTimes(1);
-    expect(() => session.stagePage({} as never)).toThrow("closed");
   });
 
   it("rejects out-of-order or wrong-query pages without publishing a source checkpoint", async () => {

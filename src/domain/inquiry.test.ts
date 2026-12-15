@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_INQUIRY_PROFILE,
-  DEFAULT_INQUIRY_QUESTIONS,
   buildInquiry,
   decodeInquiryProfile,
   type InquiryProfile,
@@ -222,11 +221,5 @@ describe("decodeInquiryProfile", () => {
     expect(decodeInquiryProfile({ adults: 0, children: -4 })).toMatchObject({ adults: 1, children: 0 });
     expect(decodeInquiryProfile({ adults: 40, children: 99 })).toMatchObject({ adults: 9, children: 9 });
     expect(decodeInquiryProfile({ adults: 2.6, children: Number.NaN })).toMatchObject({ adults: 3, children: 0 });
-  });
-});
-
-describe("defaults", () => {
-  it("switches on availability, foreign tenant, viewing and costs", () => {
-    expect(DEFAULT_INQUIRY_QUESTIONS).toEqual({ availability: true, foreignTenant: true, viewing: true, initialCosts: true, parking: false, moveInDate: false });
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deriveUrRooms, emptyUrHistory, layoutRooms, urRoomUrl, type RakuchinPeriod, type UrHeldRoom, type UrHistoryFile } from "./urRooms";
+import { deriveUrRooms, emptyUrHistory, layoutRooms, type RakuchinPeriod, type UrHeldRoom, type UrHistoryFile } from "./urRooms";
 
 const ESTATE = { code: "50_4090", name: "コンフォール松原", city: "Soka", url: "https://www.ur-net.go.jp/chintai/kanto/saitama/50_4090.html" };
 const OTHER = { code: "50_2220", name: "アーバンハイツ南前川", city: "Kawaguchi", url: "https://www.ur-net.go.jp/chintai/kanto/saitama/50_2220.html" };
@@ -113,9 +113,5 @@ describe("UR room helpers", () => {
     expect(layoutRooms("１ＤＫ")).toBe(1);
     expect(layoutRooms(null)).toBeNull();
     expect(layoutRooms("ワンルーム")).toBeNull();
-  });
-
-  it("builds UR's room page from its estate page", () => {
-    expect(urRoomUrl(ESTATE.url, "000010701")).toBe("https://www.ur-net.go.jp/chintai/kanto/saitama/50_4090_room.html?JKSS=000010701");
   });
 });

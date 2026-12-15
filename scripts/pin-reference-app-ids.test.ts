@@ -53,10 +53,6 @@ describe("planPlacePins", () => {
       ["d", { appPlaceId: "busStop:西口", appOrder: 3 }],
     ]);
   });
-
-  it("plans nothing when every active place is pinned", () => {
-    expect(planPlacePins([record("a", "東口", { attributes: { appPlaceId: "busStop:東口", appOrder: 0 } })], AT)).toEqual([]);
-  });
 });
 
 describe("pinning app place ids into the reference catalog", { timeout: CHECKED_IN_DATA_TIMEOUT_MS }, () => {

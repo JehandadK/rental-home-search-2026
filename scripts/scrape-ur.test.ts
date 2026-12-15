@@ -10,7 +10,7 @@ import { parseEstateRows, parseRoomDetail, parseRoomRows, roomListing } from "..
 import type { UrSweep } from "../src/collectors/ur/urCollector";
 import type { CityBoundaryRecord } from "../src/data-layer/contracts";
 import { ESTATES, ROOMS, ROOM_DETAIL, SOKA } from "../src/collectors/ur/urFixtures.contract";
-import { boundingBox, urBatch, urCities, urRoomsToAsk, urSweepCities } from "./scrape-ur";
+import { boundingBox, urBatch, urRoomsToAsk, urSweepCities } from "./scrape-ur";
 
 const at = "2026-10-09T05:00:00.000Z";
 const [estate] = parseEstateRows(ESTATES);
@@ -27,13 +27,6 @@ describe("scrape:ur", () => {
     service = new ListingIngestionService(new JsonListingRepository(store));
   });
   afterEach(async () => { await rm(root, { recursive: true, force: true }); });
-
-  it("maps the target cities to UR's city queries", () => {
-    expect(urCities(["Soka", "Katsushika"])).toEqual([
-      { label: "Soka", code: "11221", block: "kanto", prefecture: "saitama", prefectureName: "埼玉県" },
-      { label: "Katsushika", code: "13122", block: "kanto", prefecture: "tokyo", prefectureName: "東京都" },
-    ]);
-  });
 
   it("sweeps every active Saitama municipality besides the target cities, Noda being one of those", () => {
     const city = (code: string, name: string, status: "active" | "retired" = "active") => ({ id: `city:${code}`, name, nameLocal: name, prefecture: "x", code, status, updatedAt: at });

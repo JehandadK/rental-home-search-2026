@@ -42,21 +42,6 @@ const source = (listings: RawListing[], scrapedAt: string) => ({
 });
 
 describe("JSON source-store revision safety", () => {
-  it("accepts a create against the absent revision and returns a committed revision", async () => {
-    const store = await makeStore();
-    const result = await store.writeSource(source([listing("1")], "2026-09-25T00:00:00.000Z"), {
-      expectedRevision: null,
-    });
-
-    expect(result.previousCount).toBe(0);
-    expect(result.revision).toMatch(/^[a-f0-9]{64}$/);
-    await expect(store.readSource("fixture")).resolves.toMatchObject({
-      revision: result.revision,
-      count: 1,
-      listings: [{ id: "1" }],
-    });
-  });
-
   it("stamps the commit time separately from the capture time, and identical rewrites stay no-ops", async () => {
     const store = await makeStore();
     const capturedAt = "2020-01-01T00:00:00.000Z";

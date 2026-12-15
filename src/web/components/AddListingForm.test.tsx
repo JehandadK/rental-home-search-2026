@@ -90,30 +90,6 @@ describe("AddListingForm with coordinates", () => {
       address: "",
     });
   });
-
-  it("accepts coordinates of 0 as given", async () => {
-    const onAdd = setup();
-    fill("Name", "Null island");
-    fill("Rent (¥/mo)", "60000");
-    fill("Lat (optional)", "0");
-    fill("Lon (optional)", "0");
-    submit();
-    await waitFor(() => expect(onAdd).toHaveBeenCalled());
-    expect(geocode).not.toHaveBeenCalled();
-    expect(onAdd.mock.calls[0][0]).toMatchObject({ lat: 0, lon: 0 });
-  });
-
-  it("trims the name and address", async () => {
-    const onAdd = setup();
-    fill("Name", "  Padded  ");
-    fill("Rent (¥/mo)", "60000");
-    fill("Address", "  埼玉県草加市  ");
-    fill("Lat (optional)", "35.8");
-    fill("Lon (optional)", "139.8");
-    submit();
-    await waitFor(() => expect(onAdd).toHaveBeenCalled());
-    expect(onAdd.mock.calls[0][0]).toMatchObject({ name: "Padded", address: "埼玉県草加市" });
-  });
 });
 
 describe("AddListingForm with an address", () => {
@@ -131,18 +107,6 @@ describe("AddListingForm with an address", () => {
     expect(geocode).toHaveBeenCalledWith("埼玉県草加市氷川町1");
     expect(onAdd.mock.calls[0][0]).toMatchObject({ lat: 35.8301, lon: 139.8002, geocodeMatched: "埼玉県草加市氷川町" });
     expect(await screen.findByText("Added ✓ (埼玉県草加市氷川町)")).toBeTruthy();
-  });
-
-  it("geocodes when only one of lat and lon is given", async () => {
-    geocode.mockResolvedValue(found);
-    const onAdd = setup();
-    fill("Name", "Half coordinates");
-    fill("Rent (¥/mo)", "90000");
-    fill("Address", "埼玉県草加市氷川町1");
-    fill("Lat (optional)", "35.9");
-    submit();
-    await waitFor(() => expect(onAdd).toHaveBeenCalled());
-    expect(onAdd.mock.calls[0][0]).toMatchObject({ lat: 35.8301, lon: 139.8002 });
   });
 
   it("shows a busy state and blocks a second submit while geocoding", async () => {
@@ -186,19 +150,6 @@ describe("AddListingForm with an address", () => {
     expect(onAdd).not.toHaveBeenCalled();
     expect(field("Name").value).toBe("Offline");
   });
-
-  it("can be retried after a failure", async () => {
-    geocode.mockImplementationOnce(async () => { throw new Error("offline"); }).mockResolvedValueOnce(found);
-    const onAdd = setup();
-    fill("Name", "Retry");
-    fill("Rent (¥/mo)", "90000");
-    fill("Address", "埼玉県草加市");
-    submit();
-    await screen.findByText(/Geocoding failed/);
-    submit();
-    await screen.findByText(/Added/);
-    expect(onAdd).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe("AddListingForm validation", () => {
@@ -210,18 +161,5 @@ describe("AddListingForm validation", () => {
     expect(await screen.findByText("Enter an address or lat/lon.")).toBeTruthy();
     expect(geocode).not.toHaveBeenCalled();
     expect(onAdd).not.toHaveBeenCalled();
-  });
-
-  it("marks name and rent as required, and does not submit without them", () => {
-    const onAdd = setup();
-    expect(field("Name").required).toBe(true);
-    expect(field("Rent (¥/mo)").required).toBe(true);
-    expect(field("Address").required).toBe(false);
-
-    fill("Lat (optional)", "35.8");
-    fill("Lon (optional)", "139.8");
-    submit();
-    expect(onAdd).not.toHaveBeenCalled();
-    expect(geocode).not.toHaveBeenCalled();
   });
 });

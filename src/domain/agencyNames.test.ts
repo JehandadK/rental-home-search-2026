@@ -16,22 +16,27 @@ const gazetteer = buildAgencyGazetteer([koshigaya, soka, yashio, urawa, adachi, 
 ]);
 
 describe("romanizeKana", () => {
-  it.each([["マルフク", "marufuku"], ["ルーミーズ", "rumizu"], ["シャッチョ", "shatcho"], ["クイック", "kuikku"], ["せんげん", "sengen"], ["タンイ", "tan'i"]])(
-    "%s → %s", (kana, romaji) => expect(romanizeKana(kana)).toBe(romaji));
+  it("reads plain kana, long vowels, small kana, doubled consonants, hiragana and ン before a vowel", () => {
+    for (const [kana, romaji] of [["マルフク", "marufuku"], ["ルーミーズ", "rumizu"], ["シャッチョ", "shatcho"], ["クイック", "kuikku"], ["せんげん", "sengen"], ["タンイ", "tan'i"]]) {
+      expect(romanizeKana(kana), kana).toBe(romaji);
+    }
+  });
 });
 
 describe("English agency names", () => {
-  it.each([
-    ["株式会社クイックホーム", "Quick Home Co., Ltd."],
-    ["株式会社セイコービル管理", "Seiko Building Management Co., Ltd."],
-    ["ハウスコム埼玉株式会社", "Housecom Saitama Co., Ltd."],
-    ["有限会社マルフク不動産", "Marufuku Real Estate Ltd."],
-    ["株式会社丸吉住宅センター", "Maruyoshi Housing Center Co., Ltd."],
-    ["Apaman Leasing株式会社", "Apaman Leasing Co., Ltd."],
-    ["独立行政法人都市再生機構", "Urban Renaissance Agency"],
-    // A kanji name with no known reading is not guessed.
-    ["株式会社博進", null],
-  ])("%s → %s", (company, english) => expect(englishCompanyName(company)).toBe(english));
+  it("translates company names, legal form included", () => {
+    for (const [company, english] of [
+      ["株式会社クイックホーム", "Quick Home Co., Ltd."],
+      ["株式会社セイコービル管理", "Seiko Building Management Co., Ltd."],
+      ["ハウスコム埼玉株式会社", "Housecom Saitama Co., Ltd."],
+      ["有限会社マルフク不動産", "Marufuku Real Estate Ltd."],
+      ["株式会社丸吉住宅センター", "Maruyoshi Housing Center Co., Ltd."],
+      ["Apaman Leasing株式会社", "Apaman Leasing Co., Ltd."],
+      ["独立行政法人都市再生機構", "Urban Renaissance Agency"],
+      // A kanji name with no known reading is not guessed.
+      ["株式会社博進", null],
+    ] as const) expect(englishCompanyName(company), company).toBe(english);
+  });
 
   it("uses a chain's official English name", () => {
     expect(englishBrandName("シャーメゾンショップ")).toBe("Sha Maison Shop");
@@ -40,15 +45,17 @@ describe("English agency names", () => {
 });
 
 describe("agencyPlace", () => {
-  it.each([
-    ["北越谷店", "北越谷", koshigaya],
-    ["埼玉八潮店", "八潮", yashio],
-    ["草加駅前店", "草加", soka],
-    ["竹の塚店", "竹の塚", adachi],
-    ["せんげん台現地案内所", "せんげん台", koshigaya],
-    ["浦和店", "浦和", urawa],
-    ["北千住東口店", "北千住", adachi],
-  ])("%s → %s", (branch, name, expected) => expect(agencyPlace(branch, gazetteer)).toEqual({ name, city: expected }));
+  it("finds the place a branch is named after, and its city", () => {
+    for (const [branch, name, expected] of [
+      ["北越谷店", "北越谷", koshigaya],
+      ["埼玉八潮店", "八潮", yashio],
+      ["草加駅前店", "草加", soka],
+      ["竹の塚店", "竹の塚", adachi],
+      ["せんげん台現地案内所", "せんげん台", koshigaya],
+      ["浦和店", "浦和", urawa],
+      ["北千住東口店", "北千住", adachi],
+    ] as const) expect(agencyPlace(branch, gazetteer), branch).toEqual({ name, city: expected });
+  });
 
   it("leaves unknown or ambiguous places without a city", () => {
     expect(agencyPlace("住宅運営部", gazetteer)).toEqual({ name: "住宅運営部", city: null });

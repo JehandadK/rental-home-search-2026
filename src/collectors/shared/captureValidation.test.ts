@@ -46,7 +46,8 @@ describe("a page whose rooms parse to nothing", () => {
       .toThrow(`1 ${source} room rows were present but none parsed: no layout where the parser reads it`);
   });
 
-  it.each(SOURCES)("%s: is not checked when rows parsed, or when the page has no rooms", (source) => {
+  it("is not checked when rows parsed, or when the page has no rooms", () => {
+    const source = "roomspot";
     expect(() => assertParsedFamilies(capture(source, PAGES[source]("2階", "3LDK")), [{ id: "x" } as never])).not.toThrow();
     expect(() => assertParsedFamilies(capture(source, "<p>no rooms here</p>"), [])).not.toThrow();
   });

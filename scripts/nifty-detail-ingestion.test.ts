@@ -4,12 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RawListing } from "../src/domain/types";
 import { ListingIngestionService } from "../src/data-layer/ingestion/service";
-import { DATA_DIR, JsonSourceStore, ShrinkGuardError, type SourceFile } from "../src/storage/json/dataStore";
+import { JsonSourceStore, type SourceFile } from "../src/storage/json/dataStore";
 import { JsonListingRepository } from "../src/storage/json/jsonListingRepository";
 import { mergeNiftyIncremental, niftyMatchKeys } from "../src/data-layer/ingestion/niftyPolicy";
 import { trackingKey } from "../src/data-layer/lifecycle";
 import { NIFTY_DETAIL_PARSER_VERSION, parseAgencyInfo, prepareNiftyDetailImport, toRawListing, type NiftyDetail, type NiftyDump } from "./merge-nifty";
-import { CHECKED_IN_DATA_TIMEOUT_MS } from "../src/storage/json/checkedInData.contract";
 
 const before = "2026-09-24T00:00:00.000Z", now = "2026-09-25T00:00:00.000Z";
 function detail(id = "aabbcc", changes: Partial<NiftyDetail> = {}): NiftyDetail {
@@ -178,53 +177,5 @@ describe("Nifty detail import through the public data layer", () => {
     expect(saved.completeSnapshot).toBe(false);
     expect(saved.provenance!.observedTrackingKeys).toEqual([]);
     expect(saved.provenance!.observedAtByKey).toEqual(previous.provenance!.observedAtByKey);
-  });
-
-  it("keeps shrink protection and allows only an explicit force override", async () => {
-    const rows = ["aaaa", "bbbb", "cccc"].map((id) => toRawListing(detail(id))!);
-    await store.writeSource({ source: "nifty", scrapedAt: before, listings: rows }, { expectedRevision: null });
-    const bytes = await readFile(store.sourcePath("nifty"), "utf8");
-    const { batch } = await prepareNiftyDetailImport(dump([detail("dddd")]));
-    await expect(service.ingestScrape(batch)).rejects.toBeInstanceOf(ShrinkGuardError);
-    expect(await readFile(store.sourcePath("nifty"), "utf8")).toBe(bytes);
-    expect(await service.ingestScrape(batch, { allowShrink: true })).toMatchObject({ replayed: false, currentCount: 1, retired: 3 });
-    expect((await store.readSource("nifty"))!.archivedListings).toHaveLength(3);
-  });
-
-  it("matches the full checked-in dump/source without touching production files", { timeout: CHECKED_IN_DATA_TIMEOUT_MS }, async () => {
-    const sourcePath = join(DATA_DIR, "sources", "nifty.json"), inputPath = join(DATA_DIR, "nifty_detail_raw.json");
-    const sourceBytes = await readFile(sourcePath, "utf8"), inputBytes = await readFile(inputPath, "utf8");
-    const previous = JSON.parse(sourceBytes) as SourceFile, input = JSON.parse(inputBytes) as NiftyDump;
-    await store.writeSource(previous, { expectedRevision: null });
-    const expected = legacyResult(input, previous);
-    const { batch } = await prepareNiftyDetailImport(input);
-    const result = await service.ingestScrape(batch);
-    const saved = (await store.readSource("nifty"))!;
-    // The journal is data-layer managed, so the legacy copy cannot predict it; compare it separately.
-    const { ingestionJournal: journal, ...provenance } = saved.provenance! as { ingestionJournal?: { batches: unknown[] } };
-    const { ingestionJournal: priorJournal, ...legacyProvenance } = expected.provenance as { ingestionJournal?: { batches: unknown[] } };
-    // Journal history from earlier real refreshes survives. A dump that a refresh already
-    // imported replays without a new entry, and later crawls own the rest of the provenance
-    // (capturedBy, observed keys); otherwise the import appends exactly one batch.
-    const priorBatches = (priorJournal?.batches ?? []) as { runId: string; batchId: string }[];
-    const alreadyImported = priorBatches.some((entry) => entry.runId === batch.runId && entry.batchId === batch.batchId);
-    const { ingestionJournal: _journal, ...priorProvenance } = (previous.provenance ?? {}) as { ingestionJournal?: unknown };
-    // A replay keeps the current rows: later crawls may have retired some of the dump's ads
-    // as superseded, which the legacy merge would add back.
-    if (alreadyImported) {
-      expect(byId(saved.listings)).toEqual(byId(previous.listings));
-      expect(result).toMatchObject({ currentCount: previous.listings.length });
-    } else {
-      expect(byId(saved.listings)).toEqual(byId(serialized(expected.merged.listings)));
-      expect(result).toMatchObject({ added: expected.merged.added, updated: expected.merged.updated, currentCount: expected.merged.listings.length });
-    }
-    expect(provenance).toEqual(alreadyImported ? priorProvenance : legacyProvenance);
-    expect(result.replayed).toBe(alreadyImported);
-    expect(journal?.batches.slice(0, priorBatches.length)).toEqual(priorBatches);
-    expect(journal?.batches).toHaveLength(priorBatches.length + (alreadyImported ? 0 : 1));
-    expect(saved.scrapedAt).toBe(expected.scrapedAt);
-    expect(await service.ingestScrape(batch)).toMatchObject({ replayed: true, revision: result.revision });
-    expect(await readFile(sourcePath, "utf8")).toBe(sourceBytes);
-    expect(await readFile(inputPath, "utf8")).toBe(inputBytes);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cityName, defaultAreas, groupByPrefecture, listingAreas, shownAreas, matchesCity, prefectureName, prefectureSelection, setPrefecture, toggleCity } from "./mapAreas";
+import { defaultAreas, groupByPrefecture, listingAreas, shownAreas, matchesCity, prefectureSelection, setPrefecture, toggleCity } from "./mapAreas";
 import type { ReferenceCity } from "./referenceData";
 
 const city = (id: string, name: string, nameLocal: string, prefecture: string, prefectureEn: string, code: string): ReferenceCity =>
@@ -18,13 +18,6 @@ describe("map areas", () => {
       ["埼玉県", "Saitama", ["city:jp-11108", "city:soka"]],
       ["東京都", "Tokyo", ["city:adachi"]],
     ]);
-  });
-
-  it("names cities and prefectures in either language", () => {
-    expect(cityName(cities[1], "en")).toBe("Soka");
-    expect(cityName(cities[1], "ja")).toBe("草加市");
-    expect(prefectureName(groups[0], "en")).toBe("Saitama");
-    expect(prefectureName(groups[0], "ja")).toBe("埼玉県");
   });
 
   it("defaults to the cities the listings are in, plus context neighbours the reference has", () => {

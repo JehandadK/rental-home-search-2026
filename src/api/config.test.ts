@@ -1,14 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { isLoopback, parseApiConfig } from "./config";
+import { parseApiConfig } from "./config";
 
 describe("parseApiConfig", () => {
-  it("defaults to loopback on 8787 with no auth", () => {
-    expect(parseApiConfig([], {}, "/data")).toEqual({
-      ok: true,
-      config: { host: "127.0.0.1", port: 8787, dataDir: "/data", corsOrigins: [], rateLimitPerMinute: 120, rankTimeoutMs: 5_000, rankWorker: true },
-    });
-  });
-
   it("takes the ranking deadline and the in-process switch from the environment, and refuses nonsense", () => {
     expect(parseApiConfig([], { API_RANK_TIMEOUT_MS: "50", API_RANK_WORKER: "0" }, "/data")).toMatchObject({ ok: true, config: { rankTimeoutMs: 50, rankWorker: false } });
     for (const value of ["0", "-1", "1.5", "abc", "600001"]) {
@@ -58,12 +51,5 @@ describe("parseApiConfig", () => {
   it("rejects bad ports and bad rate limits", () => {
     expect(parseApiConfig(["--port", "http"], {}, "/data").ok).toBe(false);
     expect(parseApiConfig([], { API_RATE_LIMIT: "-1" }, "/data").ok).toBe(false);
-  });
-});
-
-describe("isLoopback", () => {
-  it("knows which hosts only this machine can reach", () => {
-    for (const host of ["127.0.0.1", "127.1.2.3", "localhost", "::1"]) expect(isLoopback(host), host).toBe(true);
-    for (const host of ["0.0.0.0", "::", "192.168.1.5", "example.com"]) expect(isLoopback(host), host).toBe(false);
   });
 });

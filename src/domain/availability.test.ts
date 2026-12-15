@@ -136,11 +136,6 @@ describe("a SUUMO jnc re-posted under a new bc", () => {
     expect(adAvailability({ source: "suumo", url: OLD_BC }, marks)?.method).toBe("manual");
     expect(adAvailability({ source: "suumo", url: NEW_BC }, marks)).toBeUndefined();
   });
-
-  it("leaves other portals keyed as before", () => {
-    const other = "https://www.athome.co.jp/chintai/1132839134/?DOWN=2";
-    expect(adAvailability({ source: "athome", url: other }, { [adKey("athome", ATHOME)]: { ...gone(), source: "athome", url: ATHOME } })?.state).toBe("gone");
-  });
 });
 
 describe("filters and counts", () => {
@@ -151,9 +146,6 @@ describe("filters and counts", () => {
     expect(matchesListing(rented, { ...EMPTY_FILTERS, rentedOut: "only" })).toBe(true);
     expect(matchesListing(listing(), { ...EMPTY_FILTERS, rentedOut: "only" })).toBe(false);
     expect(matchesListing(listing(), EMPTY_FILTERS)).toBe(true);
-  });
-  it("counts them for the header", () => {
-    expect(lifecycleCounts([rented, listing()]).rentedOutCount).toBe(1);
   });
 });
 

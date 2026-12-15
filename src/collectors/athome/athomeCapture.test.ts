@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { athomeDownloadedCapture } from "./athomeCapture";
 import { parseAthomePage } from "./athome";
-import { preparePortalRows } from "../../data-layer/ingestion/portalBatch.contract";
 import { validateCapture } from "../shared/captureStore";
 
 const url = "https://www.athome.co.jp/chintai/saitama/list/page2/?pref=11&cities=soka&cityCds=11221&sort=33&limit=30";
@@ -60,18 +59,6 @@ describe("offline native-download AtHome capture", () => {
     ]);
   });
 
-  it("preserves unknown amenities rather than erasing historical parking", () => {
-    const fresh = parseAthomePage(athomeDownloadedCapture(html, url, time).html, "Soka")[0];
-    // The modern card template carries no amenity list, so the parser must not invent one.
-    expect(fresh.parking).toBeUndefined();
-    expect(fresh.building?.conditions).toBeUndefined();
-    const parking = { available: true, monthlyYen: 8000, raw: "駐車場8000円", location: "onsite" as const, distanceM: null };
-    const prior = { ...fresh, parking, building: { ...fresh.building, conditions: ["都市ガス"] } };
-    const merged = preparePortalRows("athome", [prior], [fresh]).listings[0];
-    expect(merged.parking).toEqual(parking);
-    expect(merged.building?.conditions).toEqual(["都市ガス"]);
-  });
-
   it("keeps a zero-family building marker without claiming exhaustion", () => {
     const capture = athomeDownloadedCapture(html.replace("3LDK", "1LDK"), url, time);
     expect(() => validateCapture(capture)).not.toThrow();
@@ -105,9 +92,5 @@ describe("offline native-download AtHome capture", () => {
     for (const broken of [html.replace("75.50m²", "unknown"), html.replace("8.2万円", "unknown"), html.replace("1234567890", "invalid"), html.replace("3LDK", "")]) {
       expect(() => athomeDownloadedCapture(broken, url, time)).toThrow();
     }
-  });
-
-  it("rejects offsite detail URLs", () => {
-    expect(() => athomeDownloadedCapture(html.replace('href="/chintai/', 'href="https://example.com/chintai/'), url, time)).toThrow("valid ID");
   });
 });

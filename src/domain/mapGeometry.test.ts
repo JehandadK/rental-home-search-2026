@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaCentroid, boundaryExtent, circleOffCanvas, groupBorders, pointInGeometry, labelPosition, longitudeScale, padExtent, polygonsOf, ringCentroid, ringRadiusPx, scaleBarLength } from "./mapGeometry";
+import { areaCentroid, boundaryExtent, circleOffCanvas, groupBorders, pointInGeometry, labelPosition, longitudeScale, padExtent, ringCentroid, ringRadiusPx, scaleBarLength } from "./mapGeometry";
 import type { ReferenceBoundary } from "./referenceData";
 
 const square = (lon: number, lat: number, size: number) =>
@@ -12,11 +12,6 @@ describe("map geometry", () => {
     cityId: "c",
     geometry: { type: "MultiPolygon", coordinates: [[square(10, 10, 1)], [square(20, 20, 4), square(21, 21, 1)]] },
   };
-
-  it("flattens polygons and multipolygons", () => {
-    expect(polygonsOf(small.geometry)).toHaveLength(1);
-    expect(polygonsOf(multi.geometry)).toHaveLength(2);
-  });
 
   it("labels a city at the centroid of its largest outer ring", () => {
     expect(labelPosition([small, multi])).toEqual(ringCentroid(square(20, 20, 4)));

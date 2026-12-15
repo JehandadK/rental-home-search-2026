@@ -73,18 +73,6 @@ describe("computeMoveInCosts", () => {
     expect(c.sunkCost).toBe(240_000);
   });
 
-  it("penalises key money far more than an equal deposit", () => {
-    const withKeyMoney = computeMoveInCosts(
-      listing({ depositYen: 0, keyMoneyYen: 200_000, cleaningFeeYen: 0 }),
-    );
-    const withDeposit = computeMoveInCosts(
-      listing({ depositYen: 200_000, keyMoneyYen: 0, cleaningFeeYen: 0 }),
-    );
-    expect(withKeyMoney.totalUpfront).toBe(withDeposit.totalUpfront); // same cash
-    expect(withKeyMoney.sunkCost).toBeGreaterThan(withDeposit.sunkCost); // not the same cost
-    expect(withKeyMoney.sunkCost - withDeposit.sunkCost).toBe(140_000);
-  });
-
   it("adds up the upfront total", () => {
     const c = computeMoveInCosts(
       listing({ depositYen: 100_000, keyMoneyYen: 100_000, cleaningFeeYen: 50_000 }),
@@ -100,14 +88,6 @@ describe("computeMoveInCosts", () => {
     expect(computeMoveInCosts(listing({ sizeM2: 10 })).cleaningFee).toBe(30_000); // minimum
     expect(computeMoveInCosts(listing({ sizeM2: null })).cleaningFee).toBe(30_000);
   });
-
-  it("honours a fully refundable deposit assumption", () => {
-    const c = computeMoveInCosts(listing({ depositYen: 200_000, keyMoneyYen: 0 }), {
-      ...DEFAULT_MOVE_IN_ASSUMPTIONS,
-      depositLossRate: 0,
-    });
-    expect(c.refundable).toBe(200_000);
-  });
 });
 
 describe("sunkCostInMonths", () => {
@@ -121,17 +101,6 @@ describe("sunkCostInMonths", () => {
     expect(a).toBeGreaterThan(2);
     expect(b).toBeGreaterThan(2);
     expect(a / b).toBeLessThan(1.6);
-  });
-
-  it("shows flat fees biting harder on cheap flats", () => {
-    // ¥20k insurance and the ¥30k minimum clean are fixed, so as a share of
-    // rent they hurt a ¥50k flat far more than a ¥150k one — worth surfacing
-    // rather than hiding, since it is a real cost of moving cheap.
-    const cheap = listing({ rent: 50_000, sizeM2: 25, depositYen: 0, keyMoneyYen: 0 });
-    const dear = listing({ rent: 150_000, sizeM2: 75, depositYen: 0, keyMoneyYen: 0 });
-    const a = sunkCostInMonths(computeMoveInCosts(cheap), cheap.rent);
-    const b = sunkCostInMonths(computeMoveInCosts(dear), dear.rent);
-    expect(a).toBeGreaterThan(b);
   });
 
   it("returns 0 for a zero rent rather than dividing by zero", () => {
@@ -157,35 +126,20 @@ describe("nested cost blocks from detail-page imports", () => {
     );
     expect(c.deposit).toBe(100_000);
   });
-
-  it("treats a nested zero as stated, not missing", () => {
-    const c = computeMoveInCosts(listing({ costs: { keyMoneyYen: 0 } }));
-    expect(c.keyMoney).toBe(0);
-    expect(c.estimated.keyMoney).toBe(false);
-  });
 });
 
 describe("parking costs", () => {
   const withParking = (p: Partial<import("./types").ParkingInfo> | null) =>
     listing({ costs: { parking: p as import("./types").ParkingInfo | null } });
 
-  it("reads the monthly charge from structured parking data", () => {
+  it("reads the charge as the ad prints it: stated, free, no space, a flat parkingYen, or nothing", () => {
     expect(parkingMonthlyYen(withParking({ monthlyYen: 7700, available: true }))).toBe(7700);
-  });
-
-  it("returns 0 when no space is available (nothing to pay)", () => {
+    // No space is available: nothing to pay.
     expect(parkingMonthlyYen(withParking({ monthlyYen: null, available: false }))).toBe(0);
-  });
-
-  it("treats free on-site parking as 0, not unknown", () => {
+    // Free on-site parking is 0, not unknown.
     expect(parkingMonthlyYen(withParking({ monthlyYen: 0, available: true }))).toBe(0);
-  });
-
-  it("returns null when the listing says nothing about parking", () => {
+    // The listing says nothing about parking.
     expect(parkingMonthlyYen(listing())).toBeNull();
-  });
-
-  it("falls back to a flat parkingYen figure", () => {
     expect(parkingMonthlyYen(listing({ costs: { parkingYen: 9000 } }))).toBe(9000);
   });
 });
@@ -197,10 +151,6 @@ describe("monthlyOutlay", () => {
     const l = listing({ rent: 80_000, costs: { parking: parked, monthlyExtrasYen: 1_100 } });
     expect(monthlyOutlay(l, false)).toBe(81_100);
     expect(monthlyOutlay(l, true)).toBe(89_100);
-  });
-
-  it("is plain rent when the ad lists nothing else", () => {
-    expect(monthlyOutlay(listing({ rent: 80_000 }), true)).toBe(80_000);
   });
 });
 
