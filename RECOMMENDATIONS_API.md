@@ -283,8 +283,9 @@ again, with `find_places` for specific places). `rental://criteria` and
   fit is a 400 on `keys` saying how many do. The HTTP API has no such limit: its
   callers are programs.
 
-- Built on the SDK's low-level `Server` (1.32.2): `McpServer` only takes zod schemas,
-  and ours are the generated JSON Schema, so `rank_homes`'s input schema *is*
+- Built on the SDK's low-level `Server` (`@modelcontextprotocol/server` 2.5.0):
+  `McpServer` only takes Standard Schema (zod and the like), and ours are the
+  generated JSON Schema, so `rank_homes`'s input schema *is*
   `requestJsonSchema()`. All tools are annotated read-only and closed-world.
 - Each result is both `structuredContent` and JSON text. A bad request or data still
   loading comes back as an `isError` result with the same field errors as HTTP (the
@@ -303,8 +304,35 @@ again, with `find_places` for specific places). `rental://criteria` and
   about 37 KB instead of 100 KB (most of it is `rank_homes` describing all 139 fields). Weights and features carry no schema `default`
   (a preset replaces them, so a client filling in defaults would override it); the
   default is stated in each description instead.
+- **Two protocol eras at one URL (2026-12-15).** `POST /v1/mcp` answers MCP
+  2026-07-28 and, as before, 2025-11-25 and earlier. A 2026-07-28 request names its
+  revision in its own `_meta` and needs no `initialize` handshake; the SDK's
+  `createMcpHandler` answers it, checks the `Mcp-Method` and `Mcp-Name` headers
+  against the body (JSON-RPC -32020 when they disagree, -32022 for a revision it does
+  not speak), answers `server/discover`, and adds `resultType`, `ttlMs` and
+  `cacheScope` to results. The tool list, the resource list and `server/discover` say
+  they may be kept for 5 minutes by anyone (`public`): they are the same for every
+  caller and change only with a new build. Reading a resource keeps the default (do
+  not cache), since its content follows the data. A request without the `_meta`
+  claim is an older client's and goes to the stateless transport it always had; the
+  SDK's own fallback for those clients answers as an SSE stream, so `mcp/http.ts`
+  routes them itself (`isLegacyRequest`) to keep the JSON answer. `subscriptions/listen`
+  is answered "Method not found": its answer is a stream that stays open, and nothing
+  here changes while a client could be listening. The tools, their results and their
+  errors are the same in both eras: one `createMcpServer` serves either. Tested with
+  the v2 SDK's client opening each way (the 2025 handshake, a `server/discover` probe,
+  and 2026-07-28 only).
+- **Moved from `@modelcontextprotocol/sdk` 1.32.2 to the v2 SDK (2026-12-15).** v1
+  speaks 2025-11-25 at most and is promised fixes only for six months after v2's
+  release of 2026-07-27. v2 is `@modelcontextprotocol/server` in the `api` layer and
+  `@modelcontextprotocol/client` in tests only. It brings 4 packages into production
+  (itself, its core, `@opentelemetry/api` and zod 4.6.7, which v1 already used) where
+  v1 brought 91, none with an install script. What changed in the code: handlers are
+  registered by method name (`"tools/call"`) instead of by schema object,
+  `McpError`/`ErrorCode` became `ProtocolError`/`ProtocolErrorCode`, and an unknown
+  resource is the SDK's `ResourceNotFoundError` (-32602 with the URI in `data`).
 - **One transport (2026-10-13):** `POST /v1/mcp` on the HTTP server speaks Streamable
-  HTTP with the SDK's web-standard transport, so it fits the socket-free handler.
+  HTTP through web-standard requests and responses, so it fits the socket-free handler.
   Stateless: each request gets its own MCP server over the shared snapshot and a JSON
   answer, with no session id and no SSE stream (GET and DELETE answer 405). It is a
   data endpoint, so the rate limit, 64 kB body cap and the loopback Host and
@@ -419,7 +447,8 @@ requests addressed to localhost from a loopback address, and nothing else.
     with a 50 ms deadline while `/health` kept answering in 1 ms, and with a 300 ms
     deadline a 504, a restart, then 200s.
 - CORS: `API_CORS_ORIGINS` origins may send `Content-Type`, `Accept`,
-  `Mcp-Protocol-Version`, `Mcp-Session-Id` and `Last-Event-ID`, and may read
+  `Mcp-Protocol-Version`, `Mcp-Method`, `Mcp-Name`, `Mcp-Session-Id` and
+  `Last-Event-ID`, and may read
   `Retry-After`, `Allow` and `Mcp-Session-Id`.
 - Stateless and read-only, so it scales horizontally and caches safely. A deployment
   is just "run `npm run api` with env + the published data".
@@ -500,7 +529,8 @@ be reverted on its own.
   `suumo-エステートナカムラ-3DK-70000` still says ¥70,000 after its rent moved to
   ¥72,000. The key held, but a re-scrape after a rent change can mint a new one.
 - **New dependencies** (libraries, not services; allowed only in the `api` layer):
-  `@modelcontextprotocol/sdk` for MCP, and `swagger-ui-dist` for the docs page (added
+  `@modelcontextprotocol/server` for MCP (`@modelcontextprotocol/sdk` until
+  2026-12-15), and `swagger-ui-dist` for the docs page (added
   in Phase 3, with Scarf install telemetry off). The
   MCP alternative is a hand-written stdio JSON-RPC (~150 lines). Loading Swagger UI
   from a CDN would avoid the package, but the docs would need the internet and the

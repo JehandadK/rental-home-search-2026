@@ -198,7 +198,8 @@ are RFC 9457 problems that name each field to fix, with a "did you mean".
 
 **Agents (MCP).** Tools `describe_criteria`, `list_presets`, `find_places`,
 `rank_homes`, `explain_home` and `compare_homes`, over HTTP (Streamable HTTP,
-stateless, guarded like the rest of the API). A tool result stays under 60,000
+stateless, guarded like the rest of the API), for clients that speak MCP 2026-07-28
+and for those that speak 2025-11-25 or earlier. A tool result stays under 60,000
 characters so an agent can read it: a longer `rank_homes` page stops early and
 `nextOffset` continues it, and `compare_homes` takes 4 homes. Point any MCP client at
 `http://localhost:5173/api/v1/mcp` while `npm run dev` runs, or at

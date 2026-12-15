@@ -3,25 +3,19 @@
  * service the HTTP API does, so both give the same answers.
  *
  * Built on the SDK's low-level `Server` rather than `McpServer`: `McpServer`
- * takes tool inputs as zod schemas, and ours are JSON Schema generated from
- * the field specs (the same ones the decoder and OpenAPI use). Supplying our
- * own JSON Schema is the "advanced use" the low-level server exists for.
+ * takes tool inputs as Standard Schema (zod and the like), and ours are JSON
+ * Schema generated from the field specs (the same ones the decoder and OpenAPI
+ * use). Supplying our own JSON Schema is what the low-level server is for.
+ *
+ * One server answers one request or one connection, in whichever protocol era
+ * the caller speaks (2026-07-28, or 2025-11-25 and earlier): the handlers are
+ * the same, and the SDK writes each era's wire format.
  *
  * A tool that gets a bad request, or runs before the data has loaded, answers
  * with `isError` and the same field errors the HTTP API gives, so the calling
  * agent can fix its request and try again.
  */
-import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import {
-  CallToolRequestSchema,
-  ErrorCode,
-  ListResourcesRequestSchema,
-  ListToolsRequestSchema,
-  McpError,
-  ReadResourceRequestSchema,
-  type CallToolResult,
-  type Tool,
-} from "@modelcontextprotocol/sdk/types.js";
+import { ProtocolError, ProtocolErrorCode, ResourceNotFoundError, Server, type CallToolResult, type Tool } from "@modelcontextprotocol/server";
 import { MAX_PAGE_LIMIT } from "../../domain/recommend/criteriaSchema";
 import { requestJsonSchema } from "../../domain/recommend/jsonSchema";
 import { MAX_COMPARE_HOMES } from "../../domain/recommend/rankHomes";
@@ -264,6 +258,15 @@ const RESOURCES = [
   { uri: "rental://presets", name: "presets", title: "Presets", description: "Named starting weights (the list_presets result)" },
 ] as const;
 
+/**
+ * How long a 2026-07-28 client may keep what never changes while the server
+ * runs: the tool and resource lists and the server's own description are the
+ * same for every caller. What the resources hold follows the data, so reading
+ * one keeps the SDK's default (do not cache).
+ */
+const UNCHANGING = { ttlMs: 5 * 60_000, cacheScope: "public" } as const;
+const CACHE_HINTS = { "tools/list": UNCHANGING, "resources/list": UNCHANGING, "server/discover": UNCHANGING };
+
 export interface McpServerOptions {
   version?: string;
   log?: (line: string) => void;
@@ -278,13 +281,13 @@ export function createMcpServer(service: ApiService, options: McpServerOptions =
   const maxResultChars = options.maxResultChars ?? MAX_RESULT_CHARS;
   const server = new Server(
     { name: MCP_SERVER_NAME, title: "Rental home recommendations", version: options.version ?? "1.0.0" },
-    { capabilities: { tools: {}, resources: {} }, instructions: INSTRUCTIONS },
+    { capabilities: { tools: {}, resources: {} }, instructions: INSTRUCTIONS, cacheHints: CACHE_HINTS },
   );
   const toolList = toolsOnce();
 
-  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: toolList }));
+  server.setRequestHandler("tools/list", () => ({ tools: toolList }));
 
-  server.setRequestHandler(CallToolRequestSchema, async (request): Promise<CallToolResult> => {
+  server.setRequestHandler("tools/call", async (request): Promise<CallToolResult> => {
     const { name } = request.params;
     const args = (request.params.arguments ?? {}) as Args;
     try {
@@ -308,31 +311,31 @@ export function createMcpServer(service: ApiService, options: McpServerOptions =
         case "compare_homes":
           return ok(fitComparison(await service.compare(args), maxResultChars));
         default:
-          throw new McpError(ErrorCode.InvalidParams, `Unknown tool ${name}; tools: ${toolList.map((tool) => tool.name).join(", ")}`);
+          throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool ${name}; tools: ${toolList.map((tool) => tool.name).join(", ")}`);
       }
     } catch (error) {
       // A ranking stopped at its deadline is the request's own failure, not a tool result: mcp/http.ts answers it 504.
       if (error instanceof ApiError && error.status === 504) options.onDeadline?.(error);
       if (error instanceof ApiError) return problem(error);
-      if (error instanceof McpError) throw error;
-      // An execution failure is a tool result the model can see (MCP 2025-11-25), with the cause kept in the log.
+      if (error instanceof ProtocolError) throw error;
+      // An execution failure is a tool result the model can see, with the cause kept in the log.
       log(`tool ${name} failed: ${error instanceof Error ? error.stack : String(error)}`);
       return problem(new ApiError(500, "Internal error", "Unexpected failure; see the server log"));
     }
   });
 
-  server.setRequestHandler(ListResourcesRequestSchema, () => ({
+  server.setRequestHandler("resources/list", () => ({
     resources: RESOURCES.map((resource) => ({ ...resource, mimeType: "application/json" })),
   }));
 
-  server.setRequestHandler(ReadResourceRequestSchema, (request) => {
+  server.setRequestHandler("resources/read", (request) => {
     const resource = RESOURCES.find((candidate) => candidate.uri === request.params.uri);
-    if (!resource) throw new McpError(ErrorCode.InvalidParams, `Unknown resource ${request.params.uri}; resources: ${RESOURCES.map((r) => r.uri).join(", ")}`);
+    if (!resource) throw new ResourceNotFoundError(request.params.uri, `Unknown resource ${request.params.uri}; resources: ${RESOURCES.map((r) => r.uri).join(", ")}`);
     try {
       const body = resource.name === "criteria" ? service.criteria() : service.presets();
       return { contents: [{ uri: resource.uri, mimeType: "application/json", text: JSON.stringify(body) }] };
     } catch (error) {
-      if (error instanceof ApiError) throw new McpError(ErrorCode.InternalError, error.message);
+      if (error instanceof ApiError) throw new ProtocolError(ProtocolErrorCode.InternalError, error.message);
       throw error;
     }
   });

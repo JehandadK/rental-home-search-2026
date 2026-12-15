@@ -299,7 +299,7 @@ export function isLoopbackAddress(address: string | undefined): boolean {
 }
 
 /** Request headers a browser may send: JSON bodies, and what an MCP client adds to them. */
-export const CORS_ALLOWED_HEADERS = "Content-Type, Accept, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID";
+export const CORS_ALLOWED_HEADERS = "Content-Type, Accept, Mcp-Protocol-Version, Mcp-Method, Mcp-Name, Mcp-Session-Id, Last-Event-ID";
 /** Response headers a browser may read. */
 export const CORS_EXPOSED_HEADERS = "Retry-After, Allow, Mcp-Session-Id";
 

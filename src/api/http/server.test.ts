@@ -295,7 +295,7 @@ describe("guards", () => {
     const preflight = await send(handle, "OPTIONS", "/v1/recommendations", { headers: { Origin: "https://agent.example" } });
     expect(preflight.status).toBe(204);
     // What a browser MCP client sends beside a JSON body.
-    for (const name of ["Content-Type", "Mcp-Protocol-Version", "Mcp-Session-Id"]) {
+    for (const name of ["Content-Type", "Mcp-Protocol-Version", "Mcp-Method", "Mcp-Name", "Mcp-Session-Id"]) {
       expect(preflight.headers["Access-Control-Allow-Headers"].split(", "), name).toContain(name);
     }
     expect(preflight.headers["Access-Control-Allow-Methods"]).toBe("GET, HEAD, POST, OPTIONS");
