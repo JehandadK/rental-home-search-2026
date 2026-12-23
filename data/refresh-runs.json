@@ -28320,6 +28320,396 @@
           "ur": 5
         }
       }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2026-12-23T06-18-04-932Z-a01167d9",
+      "startedAt": "2026-12-23T06:18:04.932Z",
+      "updatedAt": "2026-12-23T06:30:46.338Z",
+      "status": "partial",
+      "mode": "deep",
+      "skipNifty": false,
+      "skipRoomspot": false,
+      "limits": {
+        "pagesPerCity": 100,
+        "detailRequests": 10,
+        "availabilityLoads": 60
+      },
+      "invocations": [
+        {
+          "startedAt": "2026-12-23T06:18:04.932Z",
+          "resume": false
+        }
+      ],
+      "beforeTotal": 7421,
+      "stages": [
+        {
+          "id": "suumo",
+          "label": "SUUMO",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:18:19.034Z",
+              "completedAt": "2026-12-23T06:20:44.266Z",
+              "durationMs": 145231,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/suumo-1.log",
+              "discovered": 15
+            }
+          ],
+          "startedAt": "2026-12-23T06:18:19.034Z",
+          "completedAt": "2026-12-23T06:20:44.266Z",
+          "durationMs": 145231,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/suumo-1.log",
+          "exitCode": 0,
+          "discovered": 15
+        },
+        {
+          "id": "suumo-parking",
+          "label": "Legacy parking pass",
+          "status": "skipped",
+          "detail": "Disabled by refresh policy/options",
+          "attempts": []
+        },
+        {
+          "id": "athome",
+          "label": "AtHome",
+          "status": "failed",
+          "detail": "www.athome.co.jp is paused until 2026-12-23T07:02:24.942Z after verification or busy page: 認証にご協力ください。; no request was sent. `npm run portals` shows pauses; `npm run portals -- --clear www.athome.co.jp` lifts this one once the portal answers a person normally.",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:18:19.034Z",
+              "completedAt": "2026-12-23T06:18:24.651Z",
+              "durationMs": 5617,
+              "exitCode": 1,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/athome-1.log",
+              "detail": "www.athome.co.jp is paused until 2026-12-23T07:02:24.942Z after verification or busy page: 認証にご協力ください。; no request was sent. `npm run portals` shows pauses; `npm run portals -- --clear www.athome.co.jp` lifts this one once the portal answers a person normally."
+            }
+          ],
+          "startedAt": "2026-12-23T06:18:19.034Z",
+          "completedAt": "2026-12-23T06:18:24.651Z",
+          "durationMs": 5617,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/athome-1.log",
+          "exitCode": 1
+        },
+        {
+          "id": "roomspot",
+          "label": "RoomSpot",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:18:19.034Z",
+              "completedAt": "2026-12-23T06:20:06.134Z",
+              "durationMs": 107099,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/roomspot-1.log",
+              "discovered": 3
+            }
+          ],
+          "startedAt": "2026-12-23T06:18:19.034Z",
+          "completedAt": "2026-12-23T06:20:06.134Z",
+          "durationMs": 107099,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/roomspot-1.log",
+          "exitCode": 0,
+          "discovered": 3
+        },
+        {
+          "id": "ur",
+          "label": "UR",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:18:19.035Z",
+              "completedAt": "2026-12-23T06:27:45.648Z",
+              "durationMs": 566614,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/ur-1.log"
+            }
+          ],
+          "startedAt": "2026-12-23T06:18:19.035Z",
+          "completedAt": "2026-12-23T06:27:45.648Z",
+          "durationMs": 566614,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/ur-1.log",
+          "exitCode": 0
+        },
+        {
+          "id": "nifty-soka",
+          "label": "Nifty Soka",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:18:24.671Z",
+              "completedAt": "2026-12-23T06:18:36.854Z",
+              "durationMs": 12182,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/nifty-soka-1.log",
+              "discovered": 0
+            }
+          ],
+          "startedAt": "2026-12-23T06:18:24.671Z",
+          "completedAt": "2026-12-23T06:18:36.854Z",
+          "durationMs": 12182,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/nifty-soka-1.log",
+          "exitCode": 0,
+          "discovered": 0
+        },
+        {
+          "id": "nifty-koshigaya",
+          "label": "Nifty Koshigaya",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:18:36.875Z",
+              "completedAt": "2026-12-23T06:18:58.899Z",
+              "durationMs": 22024,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/nifty-koshigaya-1.log",
+              "discovered": 0
+            }
+          ],
+          "startedAt": "2026-12-23T06:18:36.875Z",
+          "completedAt": "2026-12-23T06:18:58.899Z",
+          "durationMs": 22024,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/nifty-koshigaya-1.log",
+          "exitCode": 0,
+          "discovered": 0
+        },
+        {
+          "id": "nifty-kawaguchi",
+          "label": "Nifty Kawaguchi",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:18:58.918Z",
+              "completedAt": "2026-12-23T06:19:58.036Z",
+              "durationMs": 59118,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/nifty-kawaguchi-1.log",
+              "discovered": 10
+            }
+          ],
+          "startedAt": "2026-12-23T06:18:58.918Z",
+          "completedAt": "2026-12-23T06:19:58.036Z",
+          "durationMs": 59118,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/nifty-kawaguchi-1.log",
+          "exitCode": 0,
+          "discovered": 10
+        },
+        {
+          "id": "nifty-katsushika",
+          "label": "Nifty Katsushika",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:19:58.057Z",
+              "completedAt": "2026-12-23T06:20:25.661Z",
+              "durationMs": 27603,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/nifty-katsushika-1.log",
+              "discovered": 1
+            }
+          ],
+          "startedAt": "2026-12-23T06:19:58.057Z",
+          "completedAt": "2026-12-23T06:20:25.661Z",
+          "durationMs": 27603,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/nifty-katsushika-1.log",
+          "exitCode": 0,
+          "discovered": 1
+        },
+        {
+          "id": "nifty-noda",
+          "label": "Nifty Noda",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:20:25.680Z",
+              "completedAt": "2026-12-23T06:20:35.348Z",
+              "durationMs": 9668,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/nifty-noda-1.log",
+              "discovered": 0
+            }
+          ],
+          "startedAt": "2026-12-23T06:20:25.680Z",
+          "completedAt": "2026-12-23T06:20:35.348Z",
+          "durationMs": 9668,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/nifty-noda-1.log",
+          "exitCode": 0,
+          "discovered": 0
+        },
+        {
+          "id": "nifty-import",
+          "label": "Nifty import",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:27:45.667Z",
+              "completedAt": "2026-12-23T06:27:46.102Z",
+              "durationMs": 434,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/nifty-import-1.log"
+            }
+          ],
+          "startedAt": "2026-12-23T06:27:45.667Z",
+          "completedAt": "2026-12-23T06:27:46.102Z",
+          "durationMs": 434,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/nifty-import-1.log",
+          "exitCode": 0
+        },
+        {
+          "id": "detail-enrich",
+          "label": "SUUMO details",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:27:46.118Z",
+              "completedAt": "2026-12-23T06:28:06.453Z",
+              "durationMs": 20335,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/detail-enrich-1.log"
+            }
+          ],
+          "startedAt": "2026-12-23T06:27:46.118Z",
+          "completedAt": "2026-12-23T06:28:06.453Z",
+          "durationMs": 20335,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/detail-enrich-1.log",
+          "exitCode": 0
+        },
+        {
+          "id": "availability",
+          "label": "Availability",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:27:46.118Z",
+              "completedAt": "2026-12-23T06:30:13.726Z",
+              "durationMs": 147608,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/availability-1.log",
+              "summary": "19 page loads · 60 homes checked · 5 gone · 3 still listed · 52 unresolved · athome paused after an earlier refusal (verification or busy page: 認証にご協力ください。), until 2026-12-23T07:02:24.942Z"
+            }
+          ],
+          "startedAt": "2026-12-23T06:27:46.118Z",
+          "completedAt": "2026-12-23T06:30:13.726Z",
+          "durationMs": 147608,
+          "summary": "19 page loads · 60 homes checked · 5 gone · 3 still listed · 52 unresolved · athome paused after an earlier refusal (verification or busy page: 認証にご協力ください。), until 2026-12-23T07:02:24.942Z",
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/availability-1.log",
+          "exitCode": 0
+        },
+        {
+          "id": "journal-compact",
+          "label": "Journal compaction",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:30:14.122Z",
+              "completedAt": "2026-12-23T06:30:24.260Z",
+              "durationMs": 10138,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/journal-compact-1.log"
+            }
+          ],
+          "startedAt": "2026-12-23T06:30:14.122Z",
+          "completedAt": "2026-12-23T06:30:24.260Z",
+          "durationMs": 10138,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/journal-compact-1.log",
+          "exitCode": 0
+        },
+        {
+          "id": "data-build",
+          "label": "Merge/deduplicate",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:30:24.277Z",
+              "completedAt": "2026-12-23T06:30:40.653Z",
+              "durationMs": 16376,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/data-build-1.log",
+              "discovered": 4
+            }
+          ],
+          "startedAt": "2026-12-23T06:30:24.277Z",
+          "completedAt": "2026-12-23T06:30:40.653Z",
+          "durationMs": 16376,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/data-build-1.log",
+          "exitCode": 0,
+          "discovered": 4
+        },
+        {
+          "id": "enrich",
+          "label": "Geocode/enrich",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:30:40.669Z",
+              "completedAt": "2026-12-23T06:30:45.117Z",
+              "durationMs": 4448,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/enrich-1.log"
+            }
+          ],
+          "startedAt": "2026-12-23T06:30:40.669Z",
+          "completedAt": "2026-12-23T06:30:45.117Z",
+          "durationMs": 4448,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/enrich-1.log",
+          "exitCode": 0
+        },
+        {
+          "id": "web-data",
+          "label": "Web payload",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:30:45.135Z",
+              "completedAt": "2026-12-23T06:30:46.255Z",
+              "durationMs": 1120,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/web-data-1.log"
+            }
+          ],
+          "startedAt": "2026-12-23T06:30:45.135Z",
+          "completedAt": "2026-12-23T06:30:46.255Z",
+          "durationMs": 1120,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/web-data-1.log",
+          "exitCode": 0
+        }
+      ],
+      "completedAt": "2026-12-23T06:30:46.338Z",
+      "afterTotal": 7415,
+      "netUniqueAdded": 4,
+      "duplicatesDropped": 7946,
+      "lifecycle": {
+        "continued": 7411,
+        "added": 4,
+        "sold": 0,
+        "reactivated": 0
+      },
+      "recent24h": {
+        "total": 117,
+        "bySource": {
+          "nifty": 27,
+          "suumo": 84,
+          "roomspot": 1,
+          "ur": 5
+        }
+      }
     }
   ]
 }
