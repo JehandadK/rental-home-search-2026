@@ -28325,7 +28325,7 @@
       "schemaVersion": 1,
       "id": "2026-12-23T06-18-04-932Z-a01167d9",
       "startedAt": "2026-12-23T06:18:04.932Z",
-      "updatedAt": "2026-12-23T06:30:46.338Z",
+      "updatedAt": "2026-12-23T07:04:12.838Z",
       "status": "partial",
       "mode": "deep",
       "skipNifty": false,
@@ -28339,6 +28339,10 @@
         {
           "startedAt": "2026-12-23T06:18:04.932Z",
           "resume": false
+        },
+        {
+          "startedAt": "2026-12-23T07:03:00.618Z",
+          "resume": true
         }
       ],
       "beforeTotal": 7421,
@@ -28376,7 +28380,7 @@
           "id": "athome",
           "label": "AtHome",
           "status": "failed",
-          "detail": "www.athome.co.jp is paused until 2026-12-23T07:02:24.942Z after verification or busy page: 認証にご協力ください。; no request was sent. `npm run portals` shows pauses; `npm run portals -- --clear www.athome.co.jp` lifts this one once the portal answers a person normally.",
+          "detail": "AtHome capture stopped: page.evaluate: Error: AtHome search form not found after navigation (blocked or unsupported page); inspect the homepage before retrying",
           "attempts": [
             {
               "startedAt": "2026-12-23T06:18:19.034Z",
@@ -28386,12 +28390,30 @@
               "status": "failed",
               "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/athome-1.log",
               "detail": "www.athome.co.jp is paused until 2026-12-23T07:02:24.942Z after verification or busy page: 認証にご協力ください。; no request was sent. `npm run portals` shows pauses; `npm run portals -- --clear www.athome.co.jp` lifts this one once the portal answers a person normally."
+            },
+            {
+              "startedAt": "2026-12-23T07:03:14.950Z",
+              "completedAt": "2026-12-23T07:03:27.988Z",
+              "durationMs": 13039,
+              "exitCode": 1,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/athome-2.log",
+              "detail": "AtHome capture stopped: page.evaluate: Error: AtHome search form not found after navigation (blocked or unsupported page); inspect the homepage before retrying"
+            },
+            {
+              "startedAt": "2026-12-23T07:03:28.016Z",
+              "completedAt": "2026-12-23T07:03:31.120Z",
+              "durationMs": 3103,
+              "exitCode": 1,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/athome-3.log",
+              "detail": "AtHome capture stopped: page.evaluate: Error: AtHome search form not found after navigation (blocked or unsupported page); inspect the homepage before retrying"
             }
           ],
-          "startedAt": "2026-12-23T06:18:19.034Z",
-          "completedAt": "2026-12-23T06:18:24.651Z",
-          "durationMs": 5617,
-          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/athome-1.log",
+          "startedAt": "2026-12-23T07:03:28.016Z",
+          "completedAt": "2026-12-23T07:03:31.120Z",
+          "durationMs": 3103,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/athome-3.log",
           "exitCode": 1
         },
         {
@@ -28578,12 +28600,20 @@
               "exitCode": 0,
               "status": "success",
               "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/detail-enrich-1.log"
+            },
+            {
+              "startedAt": "2026-12-23T07:03:31.138Z",
+              "completedAt": "2026-12-23T07:03:55.261Z",
+              "durationMs": 24123,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/detail-enrich-2.log"
             }
           ],
-          "startedAt": "2026-12-23T06:27:46.118Z",
-          "completedAt": "2026-12-23T06:28:06.453Z",
-          "durationMs": 20335,
-          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/detail-enrich-1.log",
+          "startedAt": "2026-12-23T07:03:31.138Z",
+          "completedAt": "2026-12-23T07:03:55.261Z",
+          "durationMs": 24123,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/detail-enrich-2.log",
           "exitCode": 0
         },
         {
@@ -28641,14 +28671,23 @@
               "status": "success",
               "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/data-build-1.log",
               "discovered": 4
+            },
+            {
+              "startedAt": "2026-12-23T07:03:56.686Z",
+              "completedAt": "2026-12-23T07:04:08.003Z",
+              "durationMs": 11317,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/data-build-2.log",
+              "discovered": 0
             }
           ],
-          "startedAt": "2026-12-23T06:30:24.277Z",
-          "completedAt": "2026-12-23T06:30:40.653Z",
-          "durationMs": 16376,
-          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/data-build-1.log",
+          "startedAt": "2026-12-23T07:03:56.686Z",
+          "completedAt": "2026-12-23T07:04:08.003Z",
+          "durationMs": 11317,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/data-build-2.log",
           "exitCode": 0,
-          "discovered": 4
+          "discovered": 0
         },
         {
           "id": "enrich",
@@ -28662,12 +28701,20 @@
               "exitCode": 0,
               "status": "success",
               "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/enrich-1.log"
+            },
+            {
+              "startedAt": "2026-12-23T07:04:08.020Z",
+              "completedAt": "2026-12-23T07:04:11.627Z",
+              "durationMs": 3607,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/enrich-2.log"
             }
           ],
-          "startedAt": "2026-12-23T06:30:40.669Z",
-          "completedAt": "2026-12-23T06:30:45.117Z",
-          "durationMs": 4448,
-          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/enrich-1.log",
+          "startedAt": "2026-12-23T07:04:08.020Z",
+          "completedAt": "2026-12-23T07:04:11.627Z",
+          "durationMs": 3607,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/enrich-2.log",
           "exitCode": 0
         },
         {
@@ -28682,22 +28729,30 @@
               "exitCode": 0,
               "status": "success",
               "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/web-data-1.log"
+            },
+            {
+              "startedAt": "2026-12-23T07:04:11.643Z",
+              "completedAt": "2026-12-23T07:04:12.755Z",
+              "durationMs": 1112,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/web-data-2.log"
             }
           ],
-          "startedAt": "2026-12-23T06:30:45.135Z",
-          "completedAt": "2026-12-23T06:30:46.255Z",
-          "durationMs": 1120,
-          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/web-data-1.log",
+          "startedAt": "2026-12-23T07:04:11.643Z",
+          "completedAt": "2026-12-23T07:04:12.755Z",
+          "durationMs": 1112,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/web-data-2.log",
           "exitCode": 0
         }
       ],
-      "completedAt": "2026-12-23T06:30:46.338Z",
-      "afterTotal": 7415,
+      "completedAt": "2026-12-23T07:04:12.838Z",
+      "afterTotal": 7409,
       "netUniqueAdded": 4,
       "duplicatesDropped": 7946,
       "lifecycle": {
-        "continued": 7411,
-        "added": 4,
+        "continued": 7409,
+        "added": 0,
         "sold": 0,
         "reactivated": 0
       },
