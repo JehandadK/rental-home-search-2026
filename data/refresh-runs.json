@@ -28325,7 +28325,7 @@
       "schemaVersion": 1,
       "id": "2026-12-23T06-18-04-932Z-a01167d9",
       "startedAt": "2026-12-23T06:18:04.932Z",
-      "updatedAt": "2026-12-23T07:04:12.838Z",
+      "updatedAt": "2026-12-23T07:17:17.993Z",
       "status": "partial",
       "mode": "deep",
       "skipNifty": false,
@@ -28342,6 +28342,10 @@
         },
         {
           "startedAt": "2026-12-23T07:03:00.618Z",
+          "resume": true
+        },
+        {
+          "startedAt": "2026-12-23T07:05:30.749Z",
           "resume": true
         }
       ],
@@ -28380,7 +28384,7 @@
           "id": "athome",
           "label": "AtHome",
           "status": "failed",
-          "detail": "AtHome capture stopped: page.evaluate: Error: AtHome search form not found after navigation (blocked or unsupported page); inspect the homepage before retrying",
+          "detail": "AtHome capture stopped: page.evaluate: Error: AtHome results not available (verification page or no results): 認証にご協力ください。",
           "attempts": [
             {
               "startedAt": "2026-12-23T06:18:19.034Z",
@@ -28408,13 +28412,24 @@
               "status": "failed",
               "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/athome-3.log",
               "detail": "AtHome capture stopped: page.evaluate: Error: AtHome search form not found after navigation (blocked or unsupported page); inspect the homepage before retrying"
+            },
+            {
+              "startedAt": "2026-12-23T07:05:41.012Z",
+              "completedAt": "2026-12-23T07:16:25.147Z",
+              "durationMs": 644134,
+              "exitCode": 1,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/athome-4.log",
+              "discovered": 389,
+              "detail": "AtHome capture stopped: page.evaluate: Error: AtHome results not available (verification page or no results): 認証にご協力ください。"
             }
           ],
-          "startedAt": "2026-12-23T07:03:28.016Z",
-          "completedAt": "2026-12-23T07:03:31.120Z",
-          "durationMs": 3103,
-          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/athome-3.log",
-          "exitCode": 1
+          "startedAt": "2026-12-23T07:05:41.012Z",
+          "completedAt": "2026-12-23T07:16:25.147Z",
+          "durationMs": 644134,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/athome-4.log",
+          "exitCode": 1,
+          "discovered": 389
         },
         {
           "id": "roomspot",
@@ -28608,12 +28623,20 @@
               "exitCode": 0,
               "status": "success",
               "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/detail-enrich-2.log"
+            },
+            {
+              "startedAt": "2026-12-23T07:16:25.166Z",
+              "completedAt": "2026-12-23T07:16:56.205Z",
+              "durationMs": 31041,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/detail-enrich-3.log"
             }
           ],
-          "startedAt": "2026-12-23T07:03:31.138Z",
-          "completedAt": "2026-12-23T07:03:55.261Z",
-          "durationMs": 24123,
-          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/detail-enrich-2.log",
+          "startedAt": "2026-12-23T07:16:25.166Z",
+          "completedAt": "2026-12-23T07:16:56.205Z",
+          "durationMs": 31041,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/detail-enrich-3.log",
           "exitCode": 0
         },
         {
@@ -28680,14 +28703,23 @@
               "status": "success",
               "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/data-build-2.log",
               "discovered": 0
+            },
+            {
+              "startedAt": "2026-12-23T07:16:56.563Z",
+              "completedAt": "2026-12-23T07:17:13.250Z",
+              "durationMs": 16687,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/data-build-3.log",
+              "discovered": 18
             }
           ],
-          "startedAt": "2026-12-23T07:03:56.686Z",
-          "completedAt": "2026-12-23T07:04:08.003Z",
-          "durationMs": 11317,
-          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/data-build-2.log",
+          "startedAt": "2026-12-23T07:16:56.563Z",
+          "completedAt": "2026-12-23T07:17:13.250Z",
+          "durationMs": 16687,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/data-build-3.log",
           "exitCode": 0,
-          "discovered": 0
+          "discovered": 18
         },
         {
           "id": "enrich",
@@ -28709,12 +28741,20 @@
               "exitCode": 0,
               "status": "success",
               "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/enrich-2.log"
+            },
+            {
+              "startedAt": "2026-12-23T07:17:13.267Z",
+              "completedAt": "2026-12-23T07:17:16.793Z",
+              "durationMs": 3526,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/enrich-3.log"
             }
           ],
-          "startedAt": "2026-12-23T07:04:08.020Z",
-          "completedAt": "2026-12-23T07:04:11.627Z",
-          "durationMs": 3607,
-          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/enrich-2.log",
+          "startedAt": "2026-12-23T07:17:13.267Z",
+          "completedAt": "2026-12-23T07:17:16.793Z",
+          "durationMs": 3526,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/enrich-3.log",
           "exitCode": 0
         },
         {
@@ -28737,30 +28777,39 @@
               "exitCode": 0,
               "status": "success",
               "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/web-data-2.log"
+            },
+            {
+              "startedAt": "2026-12-23T07:17:16.808Z",
+              "completedAt": "2026-12-23T07:17:17.911Z",
+              "durationMs": 1103,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/web-data-3.log"
             }
           ],
-          "startedAt": "2026-12-23T07:04:11.643Z",
-          "completedAt": "2026-12-23T07:04:12.755Z",
-          "durationMs": 1112,
-          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/web-data-2.log",
+          "startedAt": "2026-12-23T07:17:16.808Z",
+          "completedAt": "2026-12-23T07:17:17.911Z",
+          "durationMs": 1103,
+          "log": "data/.refresh-logs/2026-12-23T06-18-04-932Z-a01167d9/web-data-3.log",
           "exitCode": 0
         }
       ],
-      "completedAt": "2026-12-23T07:04:12.838Z",
-      "afterTotal": 7409,
-      "netUniqueAdded": 4,
-      "duplicatesDropped": 7946,
+      "completedAt": "2026-12-23T07:17:17.993Z",
+      "afterTotal": 7416,
+      "netUniqueAdded": 22,
+      "duplicatesDropped": 8058,
       "lifecycle": {
-        "continued": 7409,
-        "added": 0,
+        "continued": 7398,
+        "added": 18,
         "sold": 0,
         "reactivated": 0
       },
       "recent24h": {
-        "total": 117,
+        "total": 134,
         "bySource": {
-          "nifty": 27,
-          "suumo": 84,
+          "athome": 69,
+          "suumo": 45,
+          "nifty": 14,
           "roomspot": 1,
           "ur": 5
         }
