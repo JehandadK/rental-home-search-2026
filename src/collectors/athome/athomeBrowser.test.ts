@@ -251,6 +251,18 @@ describe("AtHome modern template", () => {
     await expect(redirected).rejects.toBeInstanceOf(EndOfResultsError);
   });
 
+  it("treats an ordinary results page with no listings past page 1 as the end of results", async () => {
+    const browser = new AthomeBrowser();
+    await browser.connect(CITY);
+    await browser.fetchPage(1);
+    bridge.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      if (method === "navigate") return { tab: { ...homeTab, url: String(params.url) }, httpStatus: 200 };
+      if (method === "evaluate") return { result: { result: { value: "__athome_end_of_results__" } } };
+      return {};
+    });
+    await expect(browser.fetchPage(80)).rejects.toBeInstanceOf(EndOfResultsError);
+  });
+
   it("reports a verification page instead of retrying, and needs navigation before another capture", async () => {
     const browser = new AthomeBrowser();
     await browser.connect(CITY);

@@ -274,7 +274,13 @@ export class AthomeBrowser {
       expression: `(async () => {
         const end = Date.now() + 20000;
         while (!document.querySelector('.property-card')) {
-          if (/認証/.test(document.title) || Date.now() > end) {
+          const verification = /認証/.test(document.title);
+          // A finished, ordinary results page ("N ページ目") past the first with no listings is
+          // the end of the results, not a block.
+          if (!verification && ${page > 1} && document.readyState === 'complete' && Date.now() > end && /\\d+ページ目/.test(document.title)) {
+            return ${JSON.stringify(END_OF_RESULTS)};
+          }
+          if (verification || Date.now() > end) {
             throw new Error('AtHome results not available (verification page or no results): ' + document.title);
           }
           await new Promise((resolve) => setTimeout(resolve, 250));
@@ -289,6 +295,10 @@ export class AthomeBrowser {
       throw new Error(`AtHome capture stopped: ${message.split("\n")[0].slice(0, 300)}`);
     }
     const document = result.result?.result?.value;
+    if (document === END_OF_RESULTS) {
+      this.searchReady = false;
+      throw new EndOfResultsError(`AtHome has no results page ${page} (an ordinary page without listings)`);
+    }
     if (!document) throw new Error("AtHome browser capture returned no document");
     // Sent back to another results page (one that has property cards): there is no page this far.
     if (page > 1 && new URL(this.tab!.url).pathname !== target.pathname) {
