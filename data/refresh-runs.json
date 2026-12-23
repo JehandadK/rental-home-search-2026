@@ -27729,6 +27729,597 @@
           "ur": 6
         }
       }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "2026-12-23T05-49-24-976Z-67e8c153",
+      "startedAt": "2026-12-23T05:49:24.976Z",
+      "updatedAt": "2026-12-23T06:08:34.133Z",
+      "status": "partial",
+      "mode": "incremental",
+      "skipNifty": false,
+      "skipRoomspot": false,
+      "limits": {
+        "pagesPerCity": 100,
+        "detailRequests": 10,
+        "availabilityLoads": 60
+      },
+      "invocations": [
+        {
+          "startedAt": "2026-12-23T05:49:24.976Z",
+          "resume": false
+        },
+        {
+          "startedAt": "2026-12-23T05:51:00.175Z",
+          "resume": true
+        }
+      ],
+      "beforeTotal": 7276,
+      "stages": [
+        {
+          "id": "suumo",
+          "label": "SUUMO",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T05:49:25.127Z",
+              "completedAt": "2026-12-23T05:49:25.923Z",
+              "durationMs": 795,
+              "exitCode": 1,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/suumo-1.log",
+              "detail": "    name: 'Error'   } }"
+            },
+            {
+              "startedAt": "2026-12-23T05:49:28.318Z",
+              "completedAt": "2026-12-23T05:49:28.868Z",
+              "durationMs": 550,
+              "exitCode": 1,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/suumo-2.log",
+              "detail": "    name: 'Error'   } }"
+            },
+            {
+              "startedAt": "2026-12-23T05:51:14.478Z",
+              "completedAt": "2026-12-23T05:53:40.063Z",
+              "durationMs": 145585,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/suumo-3.log",
+              "discovered": 94
+            }
+          ],
+          "startedAt": "2026-12-23T05:51:14.478Z",
+          "completedAt": "2026-12-23T05:53:40.063Z",
+          "durationMs": 145585,
+          "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/suumo-3.log",
+          "exitCode": 0,
+          "discovered": 94
+        },
+        {
+          "id": "suumo-parking",
+          "label": "Legacy parking pass",
+          "status": "skipped",
+          "detail": "Disabled by refresh policy/options",
+          "attempts": []
+        },
+        {
+          "id": "athome",
+          "label": "AtHome",
+          "status": "failed",
+          "detail": "AtHome capture stopped: page.evaluate: Error: AtHome search form not found after navigation (blocked or unsupported page); inspect the homepage before retrying",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T05:49:25.127Z",
+              "completedAt": "2026-12-23T05:49:25.895Z",
+              "durationMs": 767,
+              "exitCode": 1,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/athome-1.log",
+              "detail": "║                                                            ║ ║ <3 Playwright Team                                         ║ ╚════════════════════════════════════════════════════════════╝"
+            },
+            {
+              "startedAt": "2026-12-23T05:49:28.882Z",
+              "completedAt": "2026-12-23T05:49:29.417Z",
+              "durationMs": 535,
+              "exitCode": 1,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/athome-2.log",
+              "detail": "║                                                            ║ ║ <3 Playwright Team                                         ║ ╚════════════════════════════════════════════════════════════╝"
+            },
+            {
+              "startedAt": "2026-12-23T05:51:14.479Z",
+              "completedAt": "2026-12-23T05:51:25.161Z",
+              "durationMs": 10682,
+              "exitCode": 1,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/athome-3.log",
+              "detail": "AtHome capture stopped: page.evaluate: Error: AtHome search form not found after navigation (blocked or unsupported page); inspect the homepage before retrying"
+            },
+            {
+              "startedAt": "2026-12-23T06:02:16.539Z",
+              "completedAt": "2026-12-23T06:02:20.096Z",
+              "durationMs": 3557,
+              "exitCode": 1,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/athome-4.log",
+              "detail": "AtHome capture stopped: page.evaluate: Error: AtHome search form not found after navigation (blocked or unsupported page); inspect the homepage before retrying"
+            }
+          ],
+          "startedAt": "2026-12-23T06:02:16.539Z",
+          "completedAt": "2026-12-23T06:02:20.096Z",
+          "durationMs": 3557,
+          "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/athome-4.log",
+          "exitCode": 1
+        },
+        {
+          "id": "roomspot",
+          "label": "RoomSpot",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T05:49:25.127Z",
+              "completedAt": "2026-12-23T05:49:25.833Z",
+              "durationMs": 705,
+              "exitCode": 1,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/roomspot-1.log",
+              "detail": "║                                                            ║ ║ <3 Playwright Team                                         ║ ╚════════════════════════════════════════════════════════════╝"
+            },
+            {
+              "startedAt": "2026-12-23T05:49:29.434Z",
+              "completedAt": "2026-12-23T05:49:29.934Z",
+              "durationMs": 500,
+              "exitCode": 1,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/roomspot-2.log",
+              "detail": "║                                                            ║ ║ <3 Playwright Team                                         ║ ╚════════════════════════════════════════════════════════════╝"
+            },
+            {
+              "startedAt": "2026-12-23T05:51:14.479Z",
+              "completedAt": "2026-12-23T05:53:17.778Z",
+              "durationMs": 123299,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/roomspot-3.log",
+              "discovered": 20
+            }
+          ],
+          "startedAt": "2026-12-23T05:51:14.479Z",
+          "completedAt": "2026-12-23T05:53:17.778Z",
+          "durationMs": 123299,
+          "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/roomspot-3.log",
+          "exitCode": 0,
+          "discovered": 20
+        },
+        {
+          "id": "ur",
+          "label": "UR",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T05:49:25.127Z",
+              "completedAt": "2026-12-23T05:49:25.774Z",
+              "durationMs": 647,
+              "exitCode": 1,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/ur-1.log",
+              "detail": "║                                                            ║ ║ <3 Playwright Team                                         ║ ╚════════════════════════════════════════════════════════════╝"
+            },
+            {
+              "startedAt": "2026-12-23T05:49:29.948Z",
+              "completedAt": "2026-12-23T05:49:30.441Z",
+              "durationMs": 493,
+              "exitCode": 1,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/ur-2.log",
+              "detail": "║                                                            ║ ║ <3 Playwright Team                                         ║ ╚════════════════════════════════════════════════════════════╝"
+            },
+            {
+              "startedAt": "2026-12-23T05:51:14.479Z",
+              "completedAt": "2026-12-23T06:02:16.519Z",
+              "durationMs": 662041,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/ur-3.log"
+            }
+          ],
+          "startedAt": "2026-12-23T05:51:14.479Z",
+          "completedAt": "2026-12-23T06:02:16.519Z",
+          "durationMs": 662041,
+          "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/ur-3.log",
+          "exitCode": 0
+        },
+        {
+          "id": "nifty-soka",
+          "label": "Nifty Soka",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T05:49:25.792Z",
+              "completedAt": "2026-12-23T05:49:26.302Z",
+              "durationMs": 511,
+              "exitCode": 2,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-soka-1.log",
+              "detail": "║                                                            ║ ║ <3 Playwright Team                                         ║ ╚════════════════════════════════════════════════════════════╝"
+            },
+            {
+              "startedAt": "2026-12-23T05:49:30.457Z",
+              "completedAt": "2026-12-23T05:49:30.946Z",
+              "durationMs": 490,
+              "exitCode": 2,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-soka-2.log",
+              "detail": "║                                                            ║ ║ <3 Playwright Team                                         ║ ╚════════════════════════════════════════════════════════════╝"
+            },
+            {
+              "startedAt": "2026-12-23T05:51:25.184Z",
+              "completedAt": "2026-12-23T05:51:39.415Z",
+              "durationMs": 14230,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-soka-3.log",
+              "discovered": 3
+            }
+          ],
+          "startedAt": "2026-12-23T05:51:25.184Z",
+          "completedAt": "2026-12-23T05:51:39.415Z",
+          "durationMs": 14230,
+          "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-soka-3.log",
+          "exitCode": 0,
+          "discovered": 3
+        },
+        {
+          "id": "nifty-koshigaya",
+          "label": "Nifty Koshigaya",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T05:49:26.318Z",
+              "completedAt": "2026-12-23T05:49:26.800Z",
+              "durationMs": 481,
+              "exitCode": 2,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-koshigaya-1.log",
+              "detail": "║                                                            ║ ║ <3 Playwright Team                                         ║ ╚════════════════════════════════════════════════════════════╝"
+            },
+            {
+              "startedAt": "2026-12-23T05:49:30.962Z",
+              "completedAt": "2026-12-23T05:49:31.448Z",
+              "durationMs": 486,
+              "exitCode": 2,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-koshigaya-2.log",
+              "detail": "║                                                            ║ ║ <3 Playwright Team                                         ║ ╚════════════════════════════════════════════════════════════╝"
+            },
+            {
+              "startedAt": "2026-12-23T05:51:39.440Z",
+              "completedAt": "2026-12-23T05:51:51.402Z",
+              "durationMs": 11962,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-koshigaya-3.log",
+              "discovered": 4
+            }
+          ],
+          "startedAt": "2026-12-23T05:51:39.440Z",
+          "completedAt": "2026-12-23T05:51:51.402Z",
+          "durationMs": 11962,
+          "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-koshigaya-3.log",
+          "exitCode": 0,
+          "discovered": 4
+        },
+        {
+          "id": "nifty-kawaguchi",
+          "label": "Nifty Kawaguchi",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T05:49:26.815Z",
+              "completedAt": "2026-12-23T05:49:27.307Z",
+              "durationMs": 492,
+              "exitCode": 2,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-kawaguchi-1.log",
+              "detail": "║                                                            ║ ║ <3 Playwright Team                                         ║ ╚════════════════════════════════════════════════════════════╝"
+            },
+            {
+              "startedAt": "2026-12-23T05:49:31.463Z",
+              "completedAt": "2026-12-23T05:49:31.963Z",
+              "durationMs": 500,
+              "exitCode": 2,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-kawaguchi-2.log",
+              "detail": "║                                                            ║ ║ <3 Playwright Team                                         ║ ╚════════════════════════════════════════════════════════════╝"
+            },
+            {
+              "startedAt": "2026-12-23T05:51:51.423Z",
+              "completedAt": "2026-12-23T05:52:17.324Z",
+              "durationMs": 25902,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-kawaguchi-3.log",
+              "discovered": 35
+            }
+          ],
+          "startedAt": "2026-12-23T05:51:51.423Z",
+          "completedAt": "2026-12-23T05:52:17.324Z",
+          "durationMs": 25902,
+          "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-kawaguchi-3.log",
+          "exitCode": 0,
+          "discovered": 35
+        },
+        {
+          "id": "nifty-katsushika",
+          "label": "Nifty Katsushika",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T05:49:27.322Z",
+              "completedAt": "2026-12-23T05:49:27.803Z",
+              "durationMs": 481,
+              "exitCode": 2,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-katsushika-1.log",
+              "detail": "║                                                            ║ ║ <3 Playwright Team                                         ║ ╚════════════════════════════════════════════════════════════╝"
+            },
+            {
+              "startedAt": "2026-12-23T05:49:31.979Z",
+              "completedAt": "2026-12-23T05:49:32.484Z",
+              "durationMs": 505,
+              "exitCode": 2,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-katsushika-2.log",
+              "detail": "║                                                            ║ ║ <3 Playwright Team                                         ║ ╚════════════════════════════════════════════════════════════╝"
+            },
+            {
+              "startedAt": "2026-12-23T05:52:17.344Z",
+              "completedAt": "2026-12-23T05:52:32.295Z",
+              "durationMs": 14951,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-katsushika-3.log",
+              "discovered": 18
+            }
+          ],
+          "startedAt": "2026-12-23T05:52:17.344Z",
+          "completedAt": "2026-12-23T05:52:32.295Z",
+          "durationMs": 14951,
+          "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-katsushika-3.log",
+          "exitCode": 0,
+          "discovered": 18
+        },
+        {
+          "id": "nifty-noda",
+          "label": "Nifty Noda",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T05:49:27.818Z",
+              "completedAt": "2026-12-23T05:49:28.303Z",
+              "durationMs": 485,
+              "exitCode": 2,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-noda-1.log",
+              "detail": "║                                                            ║ ║ <3 Playwright Team                                         ║ ╚════════════════════════════════════════════════════════════╝"
+            },
+            {
+              "startedAt": "2026-12-23T05:49:32.499Z",
+              "completedAt": "2026-12-23T05:49:32.995Z",
+              "durationMs": 496,
+              "exitCode": 2,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-noda-2.log",
+              "detail": "║                                                            ║ ║ <3 Playwright Team                                         ║ ╚════════════════════════════════════════════════════════════╝"
+            },
+            {
+              "startedAt": "2026-12-23T05:52:32.312Z",
+              "completedAt": "2026-12-23T05:52:45.675Z",
+              "durationMs": 13363,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-noda-3.log",
+              "discovered": 0
+            }
+          ],
+          "startedAt": "2026-12-23T05:52:32.312Z",
+          "completedAt": "2026-12-23T05:52:45.675Z",
+          "durationMs": 13363,
+          "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-noda-3.log",
+          "exitCode": 0,
+          "discovered": 0
+        },
+        {
+          "id": "nifty-import",
+          "label": "Nifty import",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T05:49:33.010Z",
+              "completedAt": "2026-12-23T05:49:33.453Z",
+              "durationMs": 443,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-import-1.log"
+            },
+            {
+              "startedAt": "2026-12-23T06:02:20.118Z",
+              "completedAt": "2026-12-23T06:02:20.509Z",
+              "durationMs": 391,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-import-2.log"
+            }
+          ],
+          "startedAt": "2026-12-23T06:02:20.118Z",
+          "completedAt": "2026-12-23T06:02:20.509Z",
+          "durationMs": 391,
+          "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/nifty-import-2.log",
+          "exitCode": 0
+        },
+        {
+          "id": "detail-enrich",
+          "label": "SUUMO details",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T05:49:33.469Z",
+              "completedAt": "2026-12-23T05:49:35.219Z",
+              "durationMs": 1749,
+              "exitCode": 2,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/detail-enrich-1.log",
+              "detail": "> rental-home-search-2026@0.1.0 detail:enrich > tsx scripts/enrich-details.ts --limit 10 Details: 10/10 requests; 0 cache replays; 0 applied; 10 failures; 0 ended ads; queue retained (5438 URLs)."
+            },
+            {
+              "startedAt": "2026-12-23T06:02:20.526Z",
+              "completedAt": "2026-12-23T06:02:50.096Z",
+              "durationMs": 29569,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/detail-enrich-2.log"
+            }
+          ],
+          "startedAt": "2026-12-23T06:02:20.526Z",
+          "completedAt": "2026-12-23T06:02:50.096Z",
+          "durationMs": 29569,
+          "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/detail-enrich-2.log",
+          "exitCode": 0
+        },
+        {
+          "id": "availability",
+          "label": "Availability",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T05:49:33.469Z",
+              "completedAt": "2026-12-23T05:50:53.241Z",
+              "durationMs": 79772,
+              "exitCode": null,
+              "status": "failed",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/availability-1.log",
+              "detail": "Interrupted before the stage reported completion"
+            },
+            {
+              "startedAt": "2026-12-23T06:02:20.526Z",
+              "completedAt": "2026-12-23T06:07:50.189Z",
+              "durationMs": 329663,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/availability-2.log",
+              "summary": "59 page loads · 60 homes checked · 11 gone · 11 still listed · 38 unresolved · athome paused after a verification or busy page"
+            }
+          ],
+          "startedAt": "2026-12-23T06:02:20.526Z",
+          "completedAt": "2026-12-23T06:07:50.189Z",
+          "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/availability-2.log",
+          "durationMs": 329663,
+          "summary": "59 page loads · 60 homes checked · 11 gone · 11 still listed · 38 unresolved · athome paused after a verification or busy page",
+          "exitCode": 0
+        },
+        {
+          "id": "journal-compact",
+          "label": "Journal compaction",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:07:50.590Z",
+              "completedAt": "2026-12-23T06:08:01.146Z",
+              "durationMs": 10555,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/journal-compact-1.log"
+            }
+          ],
+          "startedAt": "2026-12-23T06:07:50.590Z",
+          "completedAt": "2026-12-23T06:08:01.146Z",
+          "durationMs": 10555,
+          "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/journal-compact-1.log",
+          "exitCode": 0
+        },
+        {
+          "id": "data-build",
+          "label": "Merge/deduplicate",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:08:01.161Z",
+              "completedAt": "2026-12-23T06:08:22.071Z",
+              "durationMs": 20911,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/data-build-1.log",
+              "discovered": 114
+            }
+          ],
+          "startedAt": "2026-12-23T06:08:01.161Z",
+          "completedAt": "2026-12-23T06:08:22.071Z",
+          "durationMs": 20911,
+          "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/data-build-1.log",
+          "exitCode": 0,
+          "discovered": 114
+        },
+        {
+          "id": "enrich",
+          "label": "Geocode/enrich",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:08:22.088Z",
+              "completedAt": "2026-12-23T06:08:32.890Z",
+              "durationMs": 10803,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/enrich-1.log"
+            }
+          ],
+          "startedAt": "2026-12-23T06:08:22.088Z",
+          "completedAt": "2026-12-23T06:08:32.890Z",
+          "durationMs": 10803,
+          "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/enrich-1.log",
+          "exitCode": 0
+        },
+        {
+          "id": "web-data",
+          "label": "Web payload",
+          "status": "success",
+          "attempts": [
+            {
+              "startedAt": "2026-12-23T06:08:32.908Z",
+              "completedAt": "2026-12-23T06:08:34.050Z",
+              "durationMs": 1142,
+              "exitCode": 0,
+              "status": "success",
+              "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/web-data-1.log"
+            }
+          ],
+          "startedAt": "2026-12-23T06:08:32.908Z",
+          "completedAt": "2026-12-23T06:08:34.050Z",
+          "durationMs": 1142,
+          "log": "data/.refresh-logs/2026-12-23T05-49-24-976Z-67e8c153/web-data-1.log",
+          "exitCode": 0
+        }
+      ],
+      "completedAt": "2026-12-23T06:08:34.133Z",
+      "afterTotal": 7421,
+      "netUniqueAdded": 114,
+      "duplicatesDropped": 7920,
+      "lifecycle": {
+        "continued": 7307,
+        "added": 114,
+        "sold": 0,
+        "reactivated": 0
+      },
+      "recent24h": {
+        "total": 114,
+        "bySource": {
+          "nifty": 29,
+          "suumo": 79,
+          "roomspot": 1,
+          "ur": 5
+        }
+      }
     }
   ]
 }
